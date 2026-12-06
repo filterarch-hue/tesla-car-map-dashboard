@@ -1,4 +1,12 @@
-import { X, Download, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { useEffect } from 'react';
+import {
+  X,
+  Download,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  CheckCircle2,
+} from 'lucide-react';
 import type { OtaApi } from '../hooks/useOta';
 import { formatBytes } from '../lib/ota';
 
@@ -7,37 +15,62 @@ interface UpdateBannerProps {
 }
 
 /**
- * Top-center update banner. Appears when a newer GitHub release is found and
- * offers an in-app "download & install" button with native progress.
+ * Top-center update banner. Shows automatically when a newer GitHub release is
+ * found, and — when the user taps "ตรวจอัปเดต" — also surfaces the checking /
+ * up-to-date result so the manual check has visible feedback.
  */
 export default function UpdateBanner({ ota }: UpdateBannerProps) {
-  const { phase, update, progress, error, install, dismiss, recheck } = ota;
+  const { phase, current, update, progress, error, announce, install, dismiss, recheck } =
+    ota;
+
+  // Auto-hide the "up to date" confirmation after a few seconds.
+  useEffect(() => {
+    if (announce && phase === 'uptodate') {
+      const id = setTimeout(() => dismiss(), 3000);
+      return () => clearTimeout(id);
+    }
+  }, [announce, phase, dismiss]);
 
   const show =
     phase === 'available' ||
     phase === 'downloading' ||
     phase === 'installing' ||
     phase === 'needsPermission' ||
-    phase === 'error';
-  if (!show || (!update && phase !== 'error')) return null;
+    phase === 'error' ||
+    (announce && (phase === 'checking' || phase === 'uptodate'));
+  if (!show) return null;
 
-  const busy = phase === 'downloading' || phase === 'installing';
+  const busy = phase === 'downloading' || phase === 'installing' || phase === 'checking';
+
+  const icon =
+    phase === 'error' ? (
+      <ShieldAlert className="h-5 w-5" />
+    ) : phase === 'uptodate' ? (
+      <CheckCircle2 className="h-5 w-5" />
+    ) : busy ? (
+      <Loader2 className="h-5 w-5 animate-spin" />
+    ) : (
+      <Download className="h-5 w-5" />
+    );
 
   return (
     <div className="pointer-events-auto absolute left-1/2 top-4 z-40 w-[min(92vw,480px)] -translate-x-1/2 rounded-2xl border border-accent/40 bg-zinc-900/95 p-3 shadow-panel backdrop-blur-md">
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent-soft">
-          {phase === 'error' ? (
-            <ShieldAlert className="h-5 w-5" />
-          ) : busy ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
-          ) : (
-            <Download className="h-5 w-5" />
-          )}
+          {icon}
         </div>
 
         <div className="min-w-0 flex-1">
-          {phase === 'error' ? (
+          {phase === 'checking' ? (
+            <div className="text-sm font-semibold text-zinc-100">กำลังตรวจสอบอัปเดต…</div>
+          ) : phase === 'uptodate' ? (
+            <>
+              <div className="text-sm font-semibold text-zinc-100">
+                เป็นเวอร์ชันล่าสุดแล้ว
+              </div>
+              <div className="text-xs text-zinc-400">v{current}</div>
+            </>
+          ) : phase === 'error' ? (
             <>
               <div className="text-sm font-semibold text-zinc-100">
                 ตรวจ/ติดตั้งอัปเดตไม่สำเร็จ
@@ -59,13 +92,13 @@ export default function UpdateBanner({ ota }: UpdateBannerProps) {
                 มีอัปเดตใหม่ · {update?.name}
               </div>
               <div className="truncate text-xs text-zinc-400">
-                เวอร์ชัน {update?.version}
+                v{current} → v{update?.version}
                 {update?.size ? ` · ${formatBytes(update.size)}` : ''}
               </div>
             </>
           )}
 
-          {busy && (
+          {(phase === 'downloading' || phase === 'installing') && (
             <div className="mt-2 flex items-center gap-2">
               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800">
                 <div
@@ -79,7 +112,7 @@ export default function UpdateBanner({ ota }: UpdateBannerProps) {
             </div>
           )}
 
-          {!busy && (
+          {(phase === 'available' || phase === 'needsPermission' || phase === 'error') && (
             <div className="mt-2 flex gap-2">
               {phase === 'error' ? (
                 <button

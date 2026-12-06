@@ -565,6 +565,9 @@ export default function App() {
             obdReady={obd.status.state === 'ready'}
             onToggleDimension={toggleDimension}
             onOpenObd={() => setObdOpen(true)}
+            onCheckUpdate={ota.recheck}
+            updateAvailable={ota.phase === 'available'}
+            appVersion={ota.current || __APP_VERSION__}
           />
 
           {/* My-location only (pinch to zoom) */}

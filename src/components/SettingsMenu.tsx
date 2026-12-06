@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Settings, Bluetooth, Box, Square } from 'lucide-react';
+import { Settings, Bluetooth, Box, Square, RefreshCw } from 'lucide-react';
 import type { MapDimension } from '../types';
 
 interface SettingsMenuProps {
@@ -7,6 +7,9 @@ interface SettingsMenuProps {
   obdReady: boolean;
   onToggleDimension: () => void;
   onOpenObd: () => void;
+  onCheckUpdate: () => void;
+  updateAvailable: boolean;
+  appVersion: string;
 }
 
 /** Gear button (top-left) that reveals rarely-used controls (OBD, 2D/3D) so
@@ -16,6 +19,9 @@ export default function SettingsMenu({
   obdReady,
   onToggleDimension,
   onOpenObd,
+  onCheckUpdate,
+  updateAvailable,
+  appVersion,
 }: SettingsMenuProps) {
   const [open, setOpen] = useState(false);
 
@@ -62,6 +68,28 @@ export default function SettingsMenu({
               OBD {obdReady ? '(เชื่อมต่อ)' : ''}
             </span>
           </button>
+          <button
+            onClick={() => {
+              setOpen(false);
+              onCheckUpdate();
+            }}
+            className="flex min-h-touch items-center gap-3 rounded-xl px-3 active:bg-zinc-800"
+          >
+            <span className="relative">
+              <RefreshCw
+                className={`h-5 w-5 ${updateAvailable ? 'text-accent-soft' : 'text-zinc-300'}`}
+              />
+              {updateAvailable && (
+                <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border border-zinc-900 bg-accent-soft" />
+              )}
+            </span>
+            <span className="text-sm font-medium text-zinc-100">
+              {updateAvailable ? 'มีอัปเดตใหม่' : 'ตรวจอัปเดต'}
+            </span>
+          </button>
+
+          {/* Version marker */}
+          <div className="px-3 pt-1 text-[11px] text-zinc-500">v{appVersion}</div>
         </div>
       )}
     </div>

@@ -20,6 +20,27 @@ export interface Mode22Config {
   endDid: string;
   /** Pause between DIDs (ms) to ease the bus. */
   perDidDelayMs: number;
+  /** Keep sweeping in a loop (monitor); off = stop after one full pass. */
+  loop: boolean;
+}
+
+/** Tally of replies in the current sweep pass. */
+export interface Mode22Counts {
+  /** Positive replies (62 …) — an ECU answered with data. */
+  data: number;
+  /** Negative replies (7F …) — an ECU is present but rejected the DID. */
+  nak: number;
+  /** No reply — nothing answered at this DID. */
+  none: number;
+}
+
+/** One ECU-address probe result from "find ECUs". */
+export interface EcuResult {
+  /** Request header, "7E0".."7E7". */
+  header: string;
+  kind: 'positive' | 'negative' | 'nodata';
+  /** Data hex (positive) or NRC (negative). */
+  info: string;
 }
 
 /** A DID that answered, with its latest value and change history. */
@@ -52,6 +73,12 @@ export interface Mode22Api {
   live: LiveEntry[];
   rows: CsvRow[];
   progress: Mode22Progress;
+  /** Reply tally for the current/last sweep pass. */
+  counts: Mode22Counts;
+  /** ECU-address probe (22 F190 → 7E0..7E7) results. */
+  ecus: EcuResult[];
+  ecuScanning: boolean;
+  findEcus: () => void;
   start: () => void;
   stop: () => Promise<void>;
   clear: () => void;
@@ -72,7 +99,12 @@ const DEFAULT_CONFIG: Mode22Config = {
   startDid: '1000',
   endDid: '10FF',
   perDidDelayMs: 25,
+  loop: false,
 };
+
+const EMPTY_COUNTS: Mode22Counts = { data: 0, nak: 0, none: 0 };
+
+const ECU_HEADERS = ['7E0', '7E1', '7E2', '7E3', '7E4', '7E5', '7E6', '7E7'];
 
 function loadConfig(): Mode22Config {
   try {
@@ -108,6 +140,9 @@ export function useMode22(obd: ObdApi): Mode22Api {
     current: '',
   });
   const [lastSave, setLastSave] = useState<string | null>(null);
+  const [counts, setCounts] = useState<Mode22Counts>(EMPTY_COUNTS);
+  const [ecus, setEcus] = useState<EcuResult[]>([]);
+  const [ecuScanning, setEcuScanning] = useState(false);
 
   // Mutable mirrors so the long-running loop reads fresh values.
   const obdRef = useRef(obd);
@@ -123,6 +158,9 @@ export function useMode22(obd: ObdApi): Mode22Api {
   const rowsRef = useRef<CsvRow[]>(rows);
   const lastLoggedRef = useRef<Map<string, string>>(new Map());
   const lastProgRef = useRef(0);
+  const countsRef = useRef<Mode22Counts>({ ...EMPTY_COUNTS });
+  const lastCountRef = useRef(0);
+  const ecuRunningRef = useRef(false);
 
   const setConfig = useCallback((patch: Partial<Mode22Config>) => {
     setConfigState((c) => {
@@ -198,6 +236,14 @@ export function useMode22(obd: ObdApi): Mode22Api {
     []
   );
 
+  const flushCounts = useCallback((force: boolean) => {
+    const t = Date.now();
+    if (force || t - lastCountRef.current > 120) {
+      lastCountRef.current = t;
+      setCounts({ ...countsRef.current });
+    }
+  }, []);
+
   const runScan = useCallback(async () => {
     const o = obdRef.current;
     const cfg = configRef.current;
@@ -221,8 +267,10 @@ export function useMode22(obd: ObdApi): Mode22Api {
       setState('scanning');
 
       let pass = 0;
-      while (runningRef.current) {
+      do {
         pass += 1;
+        countsRef.current = { ...EMPTY_COUNTS };
+        flushCounts(true);
         for (let i = 0; i < dids.length && runningRef.current; i++) {
           const did = dids[i];
           flushProgress(pass, i + 1, dids.length, did);
@@ -233,10 +281,20 @@ export function useMode22(obd: ObdApi): Mode22Api {
             resp = '';
           }
           const r = parse22(did, resp);
-          if (r.kind === 'positive') recordPositive(r);
+          if (r.kind === 'positive') {
+            countsRef.current.data += 1;
+            recordPositive(r);
+          } else if (r.kind === 'negative') {
+            countsRef.current.nak += 1;
+          } else {
+            countsRef.current.none += 1;
+          }
+          flushCounts(i + 1 === dids.length);
           if (cfg.perDidDelayMs > 0) await delay(cfg.perDidDelayMs);
         }
-      }
+        // Stop after one full pass unless the user enabled looping (monitor).
+      } while (runningRef.current && cfg.loop);
+      runningRef.current = false;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setState('error');
@@ -252,10 +310,62 @@ export function useMode22(obd: ObdApi): Mode22Api {
       }
       if (stateRef.current !== 'error') setState('idle');
     }
-  }, [flushProgress, recordPositive]);
+  }, [flushProgress, flushCounts, recordPositive]);
+
+  /**
+   * Probe the 8 standard physical request headers (7E0..7E7) with 22 F190 to
+   * find which addresses have an ECU behind them — a quick (~few-second) sweep.
+   */
+  const findEcus = useCallback(async () => {
+    if (ecuRunningRef.current || runningRef.current) return;
+    const o = obdRef.current;
+    if (!o.isConnected()) {
+      setError('ยังไม่ได้เชื่อมต่อ OBD — เชื่อมต่อในหน้า OBD ก่อน');
+      setState('error');
+      return;
+    }
+    ecuRunningRef.current = true;
+    setEcuScanning(true);
+    setEcus([]);
+    setError(null);
+    const found: EcuResult[] = [];
+    try {
+      o.pausePolling();
+      await delay(150);
+      await o.raw('ATSP6', 3000);
+      await o.raw('ATCAF1', 2000);
+      await o.raw('ATST32', 2000);
+      for (const h of ECU_HEADERS) {
+        if (!ecuRunningRef.current) break;
+        await o.raw('ATSH' + h, 1500);
+        await o.raw('ATCRA', 1200); // accept any responder for this request
+        const resp = await o.raw('22F190', 2500);
+        const r = parse22('F190', resp);
+        found.push({
+          header: h,
+          kind: r.kind,
+          info: r.kind === 'positive' ? r.data : r.kind === 'negative' ? r.nrc ?? '' : '',
+        });
+        setEcus([...found]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      ecuRunningRef.current = false;
+      setEcuScanning(false);
+      try {
+        if (obdRef.current.isConnected()) {
+          await obdRef.current.restoreDefaults();
+          obdRef.current.resumePolling();
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
 
   const start = useCallback(() => {
-    if (runningRef.current) return;
+    if (runningRef.current || ecuRunningRef.current) return;
     if (!obdRef.current.isConnected()) {
       setError('ยังไม่ได้เชื่อมต่อ OBD — เชื่อมต่อในหน้า OBD ก่อน');
       setState('error');
@@ -280,9 +390,12 @@ export function useMode22(obd: ObdApi): Mode22Api {
     liveRef.current.clear();
     lastLoggedRef.current.clear();
     rowsRef.current = [];
+    countsRef.current = { ...EMPTY_COUNTS };
     persistRows();
     setLive([]);
     setRows([]);
+    setCounts(EMPTY_COUNTS);
+    setEcus([]);
     setProgress({ pass: 0, index: 0, total: 0, current: '' });
   }, [persistRows]);
 
@@ -315,6 +428,10 @@ export function useMode22(obd: ObdApi): Mode22Api {
     live,
     rows,
     progress,
+    counts,
+    ecus,
+    ecuScanning,
+    findEcus,
     start,
     stop,
     clear,

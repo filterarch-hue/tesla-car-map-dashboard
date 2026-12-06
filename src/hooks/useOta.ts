@@ -26,6 +26,8 @@ export interface OtaApi {
   /** Download progress, 0..100 (native downloads only). */
   progress: number;
   error: string | null;
+  /** True when the user manually triggered a check (show checking/up-to-date). */
+  announce: boolean;
   install: () => void;
   dismiss: () => void;
   recheck: () => void;
@@ -38,6 +40,7 @@ export function useOta(): OtaApi {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState(false);
 
   const dismissedRef = useRef(false);
 
@@ -105,13 +108,15 @@ export function useOta(): OtaApi {
 
   const dismiss = useCallback(() => {
     dismissedRef.current = true;
+    setAnnounce(false);
     setPhase('dismissed');
   }, []);
 
   const recheck = useCallback(() => {
     dismissedRef.current = false;
+    setAnnounce(true);
     void check();
   }, [check]);
 
-  return { phase, current, update, progress, error, install, dismiss, recheck };
+  return { phase, current, update, progress, error, announce, install, dismiss, recheck };
 }

@@ -7,6 +7,8 @@ import {
   Download,
   ScanLine,
   AlertTriangle,
+  Radar,
+  Loader2,
 } from 'lucide-react';
 import type { Mode22Api } from '../hooks/useMode22';
 import type { ObdApi } from '../hooks/useObd';
@@ -61,9 +63,26 @@ function Field({
  * export every non-7F answer (with timestamps) to CSV.
  */
 export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
-  const { state, error, config, setConfig, live, rows, progress, start, stop, clear, saveCsv, lastSave } =
-    m22;
+  const {
+    state,
+    error,
+    config,
+    setConfig,
+    live,
+    rows,
+    progress,
+    counts,
+    ecus,
+    ecuScanning,
+    findEcus,
+    start,
+    stop,
+    clear,
+    saveCsv,
+    lastSave,
+  } = m22;
   const scanning = state === 'scanning' || state === 'configuring';
+  const busy = scanning || ecuScanning;
   const connected = obd.isConnected();
 
   // Tick while scanning so the "changed" flash fades even without new data.
@@ -171,12 +190,36 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           label="หน่วง (ms)"
           value={String(config.perDidDelayMs)}
           onChange={(v) => setConfig({ perDidDelayMs: Math.max(0, Number(v) || 0) })}
-          disabled={scanning}
+          disabled={busy}
           placeholder="25"
           width="w-16"
         />
 
-        <div className="ml-auto flex gap-2">
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] uppercase tracking-wide text-zinc-500">วนรอบ</span>
+          <input
+            type="checkbox"
+            checked={config.loop}
+            onChange={(e) => setConfig({ loop: e.target.checked })}
+            disabled={busy}
+            className="h-9 w-9 accent-emerald-500 disabled:opacity-50"
+          />
+        </label>
+
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button
+            onClick={() => void findEcus()}
+            disabled={!connected || busy}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-accent/40 bg-accent/15 px-4 text-sm font-medium text-accent-soft active:bg-accent/25 disabled:opacity-40"
+            title="ส่ง 22 F190 ไปที่ 7E0–7E7 เพื่อหาว่ามีกล่องที่ที่อยู่ไหน"
+          >
+            {ecuScanning ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Radar className="h-4 w-4" />
+            )}
+            หาที่อยู่กล่อง
+          </button>
           {scanning ? (
             <button
               onClick={() => void stop()}
@@ -188,7 +231,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           ) : (
             <button
               onClick={start}
-              disabled={!connected}
+              disabled={!connected || ecuScanning}
               className="flex min-h-touch items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 text-sm font-medium text-emerald-300 active:bg-emerald-500/25 disabled:opacity-40"
             >
               <Play className="h-4 w-4" />
@@ -205,7 +248,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           </button>
           <button
             onClick={clear}
-            disabled={scanning}
+            disabled={busy}
             className="flex min-h-touch items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 text-sm font-medium text-zinc-300 active:bg-zinc-800 disabled:opacity-40"
           >
             <Trash2 className="h-4 w-4" />
@@ -213,6 +256,41 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           </button>
         </div>
       </div>
+
+      {/* ECU-address finder results (7E0..7E7) */}
+      {(ecuScanning || ecus.length > 0) && (
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
+          <div className="mb-2 text-xs font-semibold text-zinc-400">
+            หาที่อยู่กล่อง (22 F190 → 7E0–7E7)
+            {ecuScanning ? ' · กำลังค้นหา…' : ''}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {ecus.map((e) => {
+              const tone =
+                e.kind === 'positive'
+                  ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                  : e.kind === 'negative'
+                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                  : 'border-zinc-700 bg-zinc-900 text-zinc-500';
+              const label =
+                e.kind === 'positive'
+                  ? 'มีกล่อง'
+                  : e.kind === 'negative'
+                  ? `7F${e.info ? ' ' + e.info : ''}`
+                  : 'ไม่ตอบ';
+              return (
+                <div
+                  key={e.header}
+                  className={`rounded-lg border px-2.5 py-1 font-mono text-xs ${tone}`}
+                  title={e.kind === 'positive' && e.info ? `data: ${e.info}` : ''}
+                >
+                  {e.header} · {label}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Progress */}
       {scanning && (
@@ -228,6 +306,22 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           </span>
         </div>
       )}
+
+      {/* Reply tally — tells you at a glance if an ECU lives at this header */}
+      <div className="grid grid-cols-3 gap-2">
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2">
+          <div className="text-xs text-emerald-300/80">ได้ข้อมูล</div>
+          <div className="text-xl font-bold tabular-nums text-emerald-300">{counts.data}</div>
+        </div>
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+          <div className="text-xs text-amber-300/80">ได้ 7F</div>
+          <div className="text-xl font-bold tabular-nums text-amber-300">{counts.nak}</div>
+        </div>
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-2">
+          <div className="text-xs text-zinc-500">ไม่ตอบ</div>
+          <div className="text-xl font-bold tabular-nums text-zinc-300">{counts.none}</div>
+        </div>
+      </div>
 
       {/* Live responders */}
       <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-zinc-800 bg-zinc-900/60">
