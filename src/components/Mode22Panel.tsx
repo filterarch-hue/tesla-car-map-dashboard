@@ -97,7 +97,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
     progress.total > 0 ? Math.round((progress.index / progress.total) * 100) : 0;
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-50 flex flex-col gap-3 bg-black/95 p-4 backdrop-blur-md">
+    <div className="pointer-events-auto absolute inset-0 z-50 flex flex-col gap-3 overflow-y-auto bg-black/95 p-4 backdrop-blur-md">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -324,12 +324,12 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
       </div>
 
       {/* Live responders */}
-      <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-zinc-800 bg-zinc-900/60">
+      <div className="flex shrink-0 flex-col rounded-xl border border-zinc-800 bg-zinc-900/60">
         <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-400">
           <span>DID ที่ตอบ (ไม่ใช่ 7F) — {live.length} รายการ</span>
           <span className="text-zinc-600">ค่าที่เปลี่ยนจะไฮไลต์</span>
         </div>
-        <div className="no-scrollbar flex-1 overflow-y-auto">
+        <div className="no-scrollbar max-h-72 overflow-y-auto">
           {live.length === 0 ? (
             <div className="px-3 py-6 text-center text-sm text-zinc-600">
               {scanning
