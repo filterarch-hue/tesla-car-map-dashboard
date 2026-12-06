@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NaviDash</string>
+    <string name="title_activity_main">NaviDash</string>
+    <string name="package_name">com.filterarch.carmap</string>
+    <string name="custom_url_scheme">com.filterarch.carmap</string>
+</resources>

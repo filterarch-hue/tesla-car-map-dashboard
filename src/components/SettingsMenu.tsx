@@ -1,0 +1,69 @@
+import { useState } from 'react';
+import { Settings, Bluetooth, Box, Square } from 'lucide-react';
+import type { MapDimension } from '../types';
+
+interface SettingsMenuProps {
+  dimension: MapDimension;
+  obdReady: boolean;
+  onToggleDimension: () => void;
+  onOpenObd: () => void;
+}
+
+/** Gear button (top-left) that reveals rarely-used controls (OBD, 2D/3D) so
+ *  they don't clutter the map. */
+export default function SettingsMenu({
+  dimension,
+  obdReady,
+  onToggleDimension,
+  onOpenObd,
+}: SettingsMenuProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="pointer-events-auto absolute left-4 top-4 flex flex-col items-start gap-2">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className={`flex h-12 w-12 items-center justify-center rounded-2xl border shadow-panel backdrop-blur-md active:bg-zinc-800 ${
+          open
+            ? 'border-accent/50 bg-accent/15 text-accent-soft'
+            : 'border-zinc-800 bg-zinc-900/80 text-zinc-200'
+        }`}
+        aria-label="เมนู"
+      >
+        <Settings className="h-5 w-5" />
+      </button>
+
+      {open && (
+        <div className="flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-2 shadow-panel backdrop-blur-md">
+          <button
+            onClick={() => {
+              onToggleDimension();
+            }}
+            className="flex min-h-touch items-center gap-3 rounded-xl px-3 text-zinc-100 active:bg-zinc-800"
+          >
+            {dimension === '3D' ? (
+              <Box className="h-5 w-5 text-accent-soft" />
+            ) : (
+              <Square className="h-5 w-5" />
+            )}
+            <span className="text-sm font-medium">มุมมอง {dimension}</span>
+          </button>
+          <button
+            onClick={() => {
+              setOpen(false);
+              onOpenObd();
+            }}
+            className="flex min-h-touch items-center gap-3 rounded-xl px-3 active:bg-zinc-800"
+          >
+            <Bluetooth
+              className={`h-5 w-5 ${obdReady ? 'text-emerald-400' : 'text-zinc-300'}`}
+            />
+            <span className="text-sm font-medium text-zinc-100">
+              OBD {obdReady ? '(เชื่อมต่อ)' : ''}
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

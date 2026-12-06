@@ -1,0 +1,340 @@
+import {
+  BleClient,
+  dataViewToText,
+  textToDataView,
+  type ScanResult,
+} from '@capacitor-community/bluetooth-le';
+
+/**
+ * ELM327-over-BLE OBD-II client for cheap Bluetooth 5.x dongles (e.g. BT-01).
+ * Auto-discovers the write/notify characteristics (they vary by clone), runs
+ * the ELM327 init handshake, then polls standard Mode 01 PIDs. Everything is
+ * surfaced through callbacks so an on-screen debug panel can show what happens
+ * — no laptop needed in the car.
+ */
+
+export interface ObdReading {
+  speedKmh: number | null;
+  rpm: number | null;
+  coolantC: number | null;
+  voltage: number | null;
+}
+
+export type ObdState =
+  | 'idle'
+  | 'scanning'
+  | 'connecting'
+  | 'init'
+  | 'ready'
+  | 'error';
+
+export interface ObdStatus {
+  state: ObdState;
+  deviceName?: string;
+  serviceUuid?: string;
+  writeUuid?: string;
+  notifyUuid?: string;
+  error?: string;
+}
+
+export interface ObdDevice {
+  deviceId: string;
+  name: string;
+}
+
+type Emit = {
+  onStatus: (s: ObdStatus) => void;
+  onReading: (r: ObdReading) => void;
+  onLog: (line: string) => void;
+  onDevices: (d: ObdDevice[]) => void;
+};
+
+const EMPTY_READING: ObdReading = {
+  speedKmh: null,
+  rpm: null,
+  coolantC: null,
+  voltage: null,
+};
+
+/** Names that typically belong to ELM327 OBD dongles. */
+const OBD_NAME_HINT = /obd|elm|vlink|v-link|viecar|konnwei|ios-?vlink|bt-?01/i;
+
+export class ObdManager {
+  private emit: Emit;
+  private deviceId: string | null = null;
+  private serviceUuid = '';
+  private writeUuid = '';
+  private notifyUuid = '';
+  private buffer = '';
+  private pending: ((resp: string) => void) | null = null;
+  private polling = false;
+  private connected = false;
+  private reading: ObdReading = { ...EMPTY_READING };
+  private found = new Map<string, ObdDevice>();
+
+  constructor(emit: Emit) {
+    this.emit = emit;
+  }
+
+  private log(line: string) {
+    this.emit.onLog(line);
+  }
+  private status(s: Partial<ObdStatus> & { state: ObdState }) {
+    this.emit.onStatus({
+      deviceName: this.currentName,
+      serviceUuid: this.serviceUuid,
+      writeUuid: this.writeUuid,
+      notifyUuid: this.notifyUuid,
+      ...s,
+    });
+  }
+  private currentName = '';
+
+  /** Scan for BLE devices for `ms` and report OBD-looking ones. */
+  async scan(ms = 6000): Promise<void> {
+    try {
+      await BleClient.initialize({ androidNeverForLocation: true });
+      this.found.clear();
+      this.emit.onDevices([]);
+      this.status({ state: 'scanning' });
+      this.log(`สแกน BLE ${ms / 1000}s…`);
+      await BleClient.requestLEScan({ allowDuplicates: false }, (r: ScanResult) => {
+        const name = r.device.name ?? r.localName ?? '';
+        if (!name) return;
+        const dev = { deviceId: r.device.deviceId, name };
+        this.found.set(dev.deviceId, dev);
+        // Surface OBD-looking devices first, then everything else.
+        const list = [...this.found.values()].sort(
+          (a, b) => Number(OBD_NAME_HINT.test(b.name)) - Number(OBD_NAME_HINT.test(a.name))
+        );
+        this.emit.onDevices(list);
+      });
+      await new Promise((res) => setTimeout(res, ms));
+      await BleClient.stopLEScan();
+      this.log(`เจอ ${this.found.size} อุปกรณ์`);
+      this.status({ state: 'idle' });
+    } catch (e) {
+      this.fail('scan', e);
+    }
+  }
+
+  async connect(device: ObdDevice): Promise<void> {
+    try {
+      this.currentName = device.name;
+      this.status({ state: 'connecting' });
+      this.log(`เชื่อมต่อ ${device.name}…`);
+      await BleClient.connect(device.deviceId, () => {
+        this.log('อุปกรณ์ตัดการเชื่อมต่อ');
+        this.polling = false;
+        this.connected = false;
+        this.status({ state: 'idle' });
+      });
+      this.deviceId = device.deviceId;
+      await this.discover(device.deviceId);
+      await this.startNotify();
+      await this.handshake();
+      this.connected = true;
+      this.polling = true;
+      this.status({ state: 'ready' });
+      this.pollLoop();
+    } catch (e) {
+      this.fail('connect', e);
+    }
+  }
+
+  /** Find a service that has both a writable and a notify characteristic. */
+  private async discover(id: string) {
+    const services = await BleClient.getServices(id);
+    this.log(`เจอ ${services.length} service`);
+    for (const svc of services) {
+      let write = '';
+      let notify = '';
+      for (const c of svc.characteristics) {
+        const p = c.properties;
+        if (!write && (p.write || p.writeWithoutResponse)) write = c.uuid;
+        if (!notify && (p.notify || p.indicate)) notify = c.uuid;
+      }
+      this.log(`  ${short(svc.uuid)} → w:${short(write)} n:${short(notify)}`);
+      if (write && notify && !this.writeUuid) {
+        this.serviceUuid = svc.uuid;
+        this.writeUuid = write;
+        this.notifyUuid = notify;
+      }
+    }
+    if (!this.writeUuid) throw new Error('ไม่พบ characteristic ที่เขียน/แจ้งเตือนได้');
+    this.log(
+      `ใช้ svc:${short(this.serviceUuid)} w:${short(this.writeUuid)} n:${short(
+        this.notifyUuid
+      )}`
+    );
+  }
+
+  private async startNotify() {
+    await BleClient.startNotifications(
+      this.deviceId!,
+      this.serviceUuid,
+      this.notifyUuid,
+      (value) => this.onData(dataViewToText(value))
+    );
+  }
+
+  private onData(text: string) {
+    this.buffer += text;
+    if (this.buffer.includes('>')) {
+      const resp = this.buffer.replace(/>/g, '').trim();
+      this.buffer = '';
+      const p = this.pending;
+      this.pending = null;
+      p?.(resp);
+    }
+  }
+
+  /** Send an ELM327 command and await its `>`-terminated reply. */
+  private send(cmd: string, timeout = 2500): Promise<string> {
+    return new Promise((resolve) => {
+      this.pending = resolve;
+      const t = setTimeout(() => {
+        if (this.pending) {
+          this.pending = null;
+          resolve('');
+        }
+      }, timeout);
+      const wrap = (r: string) => {
+        clearTimeout(t);
+        resolve(r);
+      };
+      this.pending = wrap;
+      BleClient.write(
+        this.deviceId!,
+        this.serviceUuid,
+        this.writeUuid,
+        textToDataView(cmd + '\r')
+      ).catch(() => {});
+      this.log(`» ${cmd}`);
+    });
+  }
+
+  private async handshake() {
+    this.status({ state: 'init' });
+    for (const cmd of ['ATZ', 'ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP0']) {
+      const r = await this.send(cmd, 3000);
+      this.log(`« ${r || '(timeout)'}`);
+      await delay(120);
+    }
+  }
+
+  private async pollLoop() {
+    while (this.polling) {
+      await this.readOne('010D', (b) => (this.reading.speedKmh = b[0]));
+      await this.readOne('010C', (b) =>
+        (this.reading.rpm = Math.round((b[0] * 256 + b[1]) / 4))
+      );
+      await this.readOne('0105', (b) => (this.reading.coolantC = b[0] - 40));
+      await this.readOne('0142', (b) =>
+        (this.reading.voltage = +((b[0] * 256 + b[1]) / 1000).toFixed(1))
+      );
+      this.emit.onReading({ ...this.reading });
+      await delay(250);
+    }
+  }
+
+  private async readOne(pid: string, apply: (bytes: number[]) => void) {
+    if (!this.polling) return;
+    const resp = await this.send(pid);
+    this.log(`« ${resp || '(no data)'}`);
+    const bytes = parsePidBytes(pid, resp);
+    if (bytes) apply(bytes);
+  }
+
+  async disconnect() {
+    this.polling = false;
+    this.connected = false;
+    try {
+      if (this.deviceId) await BleClient.disconnect(this.deviceId);
+    } catch {
+      /* ignore */
+    }
+    this.reading = { ...EMPTY_READING };
+    this.emit.onReading({ ...this.reading });
+    this.status({ state: 'idle' });
+    this.log('ตัดการเชื่อมต่อแล้ว');
+  }
+
+  // --- Low-level access (used by the Mode 22 scanner) ---------------------
+
+  /** True once the ELM327 handshake has completed. */
+  isConnected(): boolean {
+    return this.connected && !!this.deviceId;
+  }
+
+  /** Stop the Mode 01 poll loop so another routine can own the channel. */
+  pausePolling(): void {
+    this.polling = false;
+  }
+
+  /** Resume the Mode 01 poll loop (speed/rpm/… gauges). */
+  resumePolling(): void {
+    if (this.connected && this.deviceId && !this.polling) {
+      this.polling = true;
+      this.pollLoop();
+    }
+  }
+
+  /**
+   * Send one raw ELM327 command and return its `>`-terminated reply.
+   * The caller must `pausePolling()` first so the Mode 01 loop doesn't
+   * contend for the single request slot.
+   */
+  async raw(cmd: string, timeout = 3000): Promise<string> {
+    if (!this.deviceId) throw new Error('ยังไม่ได้เชื่อมต่อ');
+    const r = await this.send(cmd, timeout);
+    this.log(`« ${r || '(no data)'}`);
+    return r;
+  }
+
+  /** Reset ELM327 config back to Mode 01 defaults after a Mode 22 session. */
+  async restoreDefaults(): Promise<void> {
+    for (const c of ['ATD', 'ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP0']) {
+      await this.send(c, 2000);
+      await delay(80);
+    }
+    this.log('คืนค่า ELM327 เป็นค่าเริ่มต้น (Mode 01)');
+  }
+
+  private fail(where: string, e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    this.polling = false;
+    this.connected = false;
+    this.log(`✗ ${where}: ${msg}`);
+    this.status({ state: 'error', error: msg });
+  }
+}
+
+function delay(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function short(uuid: string) {
+  if (!uuid) return '—';
+  const u = uuid.replace(/-/g, '');
+  return u.length > 8 ? uuid.slice(0, 8) : uuid;
+}
+
+/**
+ * Extract the data bytes from an OBD response for a given "01XX" PID.
+ * e.g. cmd "010D", resp "41 0D 3C" -> [0x3C]. Returns null on NO DATA/error.
+ */
+export function parsePidBytes(cmd: string, resp: string): number[] | null {
+  if (!resp || /NO DATA|ERROR|UNABLE|SEARCHING|\?/i.test(resp)) return null;
+  const pid = cmd.slice(2, 4).toUpperCase();
+  const hex = resp.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+  const marker = '41' + pid;
+  const at = hex.indexOf(marker);
+  if (at < 0) return null;
+  const dataHex = hex.slice(at + marker.length);
+  const bytes: number[] = [];
+  for (let i = 0; i + 1 < dataHex.length; i += 2) {
+    bytes.push(parseInt(dataHex.slice(i, i + 2), 16));
+  }
+  return bytes.length ? bytes : null;
+}

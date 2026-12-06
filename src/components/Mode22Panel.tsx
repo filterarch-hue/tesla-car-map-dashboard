@@ -1,0 +1,295 @@
+import { useEffect, useState } from 'react';
+import {
+  X,
+  Play,
+  Square,
+  Trash2,
+  Download,
+  ScanLine,
+  AlertTriangle,
+} from 'lucide-react';
+import type { Mode22Api } from '../hooks/useMode22';
+import type { ObdApi } from '../hooks/useObd';
+import { hexToAscii } from '../lib/mode22';
+
+interface Mode22PanelProps {
+  m22: Mode22Api;
+  obd: ObdApi;
+  onClose: () => void;
+}
+
+/** Group a long hex string into space-separated bytes for readability. */
+function groupHex(hex: string): string {
+  return hex.replace(/(.{2})/g, '$1 ').trim();
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  disabled,
+  placeholder,
+  width = 'w-24',
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  disabled: boolean;
+  placeholder?: string;
+  width?: string;
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[10px] uppercase tracking-wide text-zinc-500">
+        {label}
+      </span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value.trim().toUpperCase())}
+        disabled={disabled}
+        placeholder={placeholder}
+        spellCheck={false}
+        className={`${width} rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 font-mono text-sm text-zinc-100 outline-none focus:border-accent/60 disabled:opacity-50`}
+      />
+    </label>
+  );
+}
+
+/**
+ * Full-screen UDS Service 22 scanner for Honda hybrid ECUs: set the target
+ * header/filter + DID range, sweep, watch responding DIDs change live, and
+ * export every non-7F answer (with timestamps) to CSV.
+ */
+export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
+  const { state, error, config, setConfig, live, rows, progress, start, stop, clear, saveCsv, lastSave } =
+    m22;
+  const scanning = state === 'scanning' || state === 'configuring';
+  const connected = obd.isConnected();
+
+  // Tick while scanning so the "changed" flash fades even without new data.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!scanning) return;
+    const id = setInterval(() => setNow(Date.now()), 400);
+    return () => clearInterval(id);
+  }, [scanning]);
+
+  const pct =
+    progress.total > 0 ? Math.round((progress.index / progress.total) * 100) : 0;
+
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-50 flex flex-col gap-3 bg-black/95 p-4 backdrop-blur-md">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <ScanLine className="h-5 w-5 text-accent-soft" />
+          <span className="text-lg font-semibold text-zinc-100">
+            OBD Mode 22 · Honda Hybrid
+          </span>
+          <span
+            className={`text-sm ${
+              state === 'scanning'
+                ? 'text-emerald-400'
+                : state === 'error'
+                ? 'text-red-400'
+                : 'text-zinc-400'
+            }`}
+          >
+            ·{' '}
+            {state === 'scanning'
+              ? `กำลังสแกน (รอบ ${progress.pass})`
+              : state === 'configuring'
+              ? 'ตั้งค่า ECU…'
+              : state === 'error'
+              ? 'ผิดพลาด'
+              : 'พร้อม'}
+          </span>
+        </div>
+        <button
+          onClick={onClose}
+          className="flex h-10 w-10 items-center justify-center rounded-full text-zinc-300 active:bg-zinc-800"
+          aria-label="ปิด"
+        >
+          <X className="h-6 w-6" />
+        </button>
+      </div>
+
+      {/* Not-connected / error banners */}
+      {!connected && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          ยังไม่ได้เชื่อมต่อ OBD — เปิดหน้า OBD แล้วเชื่อมต่อ dongle ก่อนเริ่มสแกน
+        </div>
+      )}
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          {error}
+        </div>
+      )}
+      {lastSave && (
+        <div className="truncate rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 font-mono text-[11px] text-zinc-400">
+          {lastSave}
+        </div>
+      )}
+
+      {/* Config + controls */}
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
+        <Field
+          label="Header (ATSH)"
+          value={config.header}
+          onChange={(v) => setConfig({ header: v })}
+          disabled={scanning}
+          placeholder="7E4"
+          width="w-20"
+        />
+        <Field
+          label="Filter (ATCRA)"
+          value={config.respFilter}
+          onChange={(v) => setConfig({ respFilter: v })}
+          disabled={scanning}
+          placeholder="7EC"
+          width="w-20"
+        />
+        <Field
+          label="DID เริ่ม"
+          value={config.startDid}
+          onChange={(v) => setConfig({ startDid: v })}
+          disabled={scanning}
+          placeholder="1000"
+          width="w-20"
+        />
+        <Field
+          label="DID จบ"
+          value={config.endDid}
+          onChange={(v) => setConfig({ endDid: v })}
+          disabled={scanning}
+          placeholder="10FF"
+          width="w-20"
+        />
+        <Field
+          label="หน่วง (ms)"
+          value={String(config.perDidDelayMs)}
+          onChange={(v) => setConfig({ perDidDelayMs: Math.max(0, Number(v) || 0) })}
+          disabled={scanning}
+          placeholder="25"
+          width="w-16"
+        />
+
+        <div className="ml-auto flex gap-2">
+          {scanning ? (
+            <button
+              onClick={() => void stop()}
+              className="flex min-h-touch items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/15 px-4 text-sm font-medium text-red-300 active:bg-red-500/25"
+            >
+              <Square className="h-4 w-4" />
+              หยุด
+            </button>
+          ) : (
+            <button
+              onClick={start}
+              disabled={!connected}
+              className="flex min-h-touch items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 text-sm font-medium text-emerald-300 active:bg-emerald-500/25 disabled:opacity-40"
+            >
+              <Play className="h-4 w-4" />
+              เริ่มสแกน
+            </button>
+          )}
+          <button
+            onClick={() => void saveCsv()}
+            disabled={rows.length === 0}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 text-sm font-medium text-zinc-100 active:bg-zinc-800 disabled:opacity-40"
+          >
+            <Download className="h-4 w-4" />
+            บันทึก CSV ({rows.length})
+          </button>
+          <button
+            onClick={clear}
+            disabled={scanning}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 text-sm font-medium text-zinc-300 active:bg-zinc-800 disabled:opacity-40"
+          >
+            <Trash2 className="h-4 w-4" />
+            ล้าง
+          </button>
+        </div>
+      </div>
+
+      {/* Progress */}
+      {scanning && (
+        <div className="flex items-center gap-3 text-xs text-zinc-400">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800">
+            <div
+              className="h-full rounded-full bg-accent-soft transition-[width] duration-150"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <span className="font-mono tabular-nums">
+            DID {progress.current} · {progress.index}/{progress.total}
+          </span>
+        </div>
+      )}
+
+      {/* Live responders */}
+      <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-zinc-800 bg-zinc-900/60">
+        <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-400">
+          <span>DID ที่ตอบ (ไม่ใช่ 7F) — {live.length} รายการ</span>
+          <span className="text-zinc-600">ค่าที่เปลี่ยนจะไฮไลต์</span>
+        </div>
+        <div className="no-scrollbar flex-1 overflow-y-auto">
+          {live.length === 0 ? (
+            <div className="px-3 py-6 text-center text-sm text-zinc-600">
+              {scanning
+                ? 'กำลังหา DID ที่ ECU ตอบ…'
+                : 'ยังไม่มีข้อมูล — กด "เริ่มสแกน"'}
+            </div>
+          ) : (
+            <table className="w-full text-left text-sm">
+              <thead className="sticky top-0 bg-zinc-900 text-[10px] uppercase tracking-wide text-zinc-500">
+                <tr>
+                  <th className="px-3 py-1.5 font-medium">DID</th>
+                  <th className="px-3 py-1.5 font-medium">ข้อมูล (hex)</th>
+                  <th className="px-3 py-1.5 font-medium">ASCII</th>
+                  <th className="px-3 py-1.5 text-right font-medium">ไบต์</th>
+                  <th className="px-3 py-1.5 text-right font-medium">เปลี่ยน</th>
+                  <th className="px-3 py-1.5 text-right font-medium">เวลา</th>
+                </tr>
+              </thead>
+              <tbody>
+                {live.map((e) => {
+                  const fresh = now - e.changedAt < 1200;
+                  return (
+                    <tr
+                      key={e.did}
+                      className={`border-b border-zinc-800/50 transition-colors ${
+                        fresh ? 'bg-accent/15' : ''
+                      }`}
+                    >
+                      <td className="px-3 py-1.5 font-mono font-semibold text-accent-soft">
+                        {e.did}
+                      </td>
+                      <td className="px-3 py-1.5 font-mono text-zinc-200">
+                        {groupHex(e.data) || '—'}
+                      </td>
+                      <td className="px-3 py-1.5 font-mono text-zinc-500">
+                        {hexToAscii(e.data)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums text-zinc-400">
+                        {e.bytes}
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums text-zinc-400">
+                        {e.changes}
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono text-[11px] text-zinc-500">
+                        {e.lastTime}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
