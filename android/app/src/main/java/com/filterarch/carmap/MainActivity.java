@@ -41,18 +41,37 @@ public class MainActivity extends BridgeActivity {
   private BroadcastReceiver otaReceiver;
 
   /**
-   * The installed versionCode captured ONCE when this process started. Static so
-   * it survives Activity re-creation but resets on a fresh process. If an OTA
-   * install later bumps the installed version while this old process lingers,
-   * the live value will exceed this — that's our cue to restart cleanly.
+   * Our own APK path + versionCode, captured ONCE when this process started.
+   * Static so they survive Activity re-creation but reset on a fresh process.
+   * If either changes later, an OTA install replaced us while this old process
+   * kept running — the cue to restart into a fresh process.
    */
+  private static String sApkPath;
   private static long sProcessVersionCode = -1;
+  private final Handler updateWatcher = new Handler(Looper.getMainLooper());
+  private boolean restarting = false;
+
+  /** Poll for an OTA replacement even if onResume never fires on this box. */
+  private final Runnable updateWatch = new Runnable() {
+    @Override
+    public void run() {
+      if (updatedOnDisk()) {
+        relaunchFresh();
+        return;
+      }
+      updateWatcher.postDelayed(this, 2500);
+    }
+  };
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    if (sProcessVersionCode < 0) sProcessVersionCode = installedVersionCode();
+    if (sApkPath == null) {
+      sApkPath = getApplicationInfo().sourceDir;
+      sProcessVersionCode = installedVersionCode();
+    }
+    updateWatcher.postDelayed(updateWatch, 2500);
 
     // Expose the OTA installer + log uploader to the page.
     if (getBridge() != null && getBridge().getWebView() != null) {
@@ -64,32 +83,46 @@ public class MainActivity extends BridgeActivity {
   @Override
   public void onResume() {
     super.onResume();
-    maybeRestartForUpdate();
+    if (updatedOnDisk()) relaunchFresh();
   }
 
   /**
-   * After an OTA install, some boxes keep the OLD process alive instead of
-   * killing it — so the app comes back to the foreground still running the old
-   * code (the user had to force-stop it). Detect that here: the INSTALLED
-   * versionCode (read from the package manager) is newer than the versionCode
-   * baked into the RUNNING binary (BuildConfig). When so, relaunch a FRESH
-   * process. On well-behaved devices the system already killed us, so the two
-   * always match and this is a no-op.
+   * True once an OTA install has replaced this running app. Two independent
+   * signals, because some boxes keep the old process alive AND its
+   * PackageManager caches the old versionCode:
+   *  - our own APK file on disk is gone (Android deletes the old base.apk when
+   *    it installs the replacement) — a filesystem fact, never cached; or
+   *  - the installed versionCode is now higher than the one we started with.
    */
-  private void maybeRestartForUpdate() {
+  private boolean updatedOnDisk() {
     try {
-      long installed = installedVersionCode();
-      if (installed < 0 || sProcessVersionCode < 0 || installed <= sProcessVersionCode) return;
+      if (sApkPath != null && !new File(sApkPath).exists()) return true;
+    } catch (Exception ignored) {
+    }
+    long installed = installedVersionCode();
+    return installed > 0 && sProcessVersionCode > 0 && installed > sProcessVersionCode;
+  }
 
+  /**
+   * Relaunch into a FRESH process so the new code actually runs. Kill ourselves
+   * immediately after requesting the relaunch so the activity can't come back up
+   * in this dying (old-code) process. If the launch was blocked (we were in the
+   * background), the app just closes and reopening from the icon is enough — far
+   * better than having to force-stop.
+   */
+  private void relaunchFresh() {
+    if (restarting) return;
+    restarting = true;
+    updateWatcher.removeCallbacksAndMessages(null);
+    try {
       Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
       if (launch != null) {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(launch); // we're in the foreground here, so this is allowed
+        startActivity(launch);
       }
-      finishAndRemoveTask();
-      new Handler(Looper.getMainLooper()).postDelayed(() -> System.exit(0), 250);
     } catch (Exception ignored) {
     }
+    Runtime.getRuntime().exit(0);
   }
 
   /** Installed versionCode from the package manager, or -1 if unavailable. */
@@ -106,6 +139,7 @@ public class MainActivity extends BridgeActivity {
 
   @Override
   public void onDestroy() {
+    updateWatcher.removeCallbacksAndMessages(null);
     if (otaReceiver != null) {
       try {
         unregisterReceiver(otaReceiver);

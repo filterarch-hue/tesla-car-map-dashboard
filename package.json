@@ -1,7 +1,7 @@
 {
   "name": "tesla-car-map-dashboard",
   "private": true,
-  "version": "1.13.0",
+  "version": "1.14.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
