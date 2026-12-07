@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -39,15 +40,67 @@ public class MainActivity extends BridgeActivity {
   private String otaFilename;
   private BroadcastReceiver otaReceiver;
 
+  /**
+   * The installed versionCode captured ONCE when this process started. Static so
+   * it survives Activity re-creation but resets on a fresh process. If an OTA
+   * install later bumps the installed version while this old process lingers,
+   * the live value will exceed this — that's our cue to restart cleanly.
+   */
+  private static long sProcessVersionCode = -1;
+
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    if (sProcessVersionCode < 0) sProcessVersionCode = installedVersionCode();
 
     // Expose the OTA installer + log uploader to the page.
     if (getBridge() != null && getBridge().getWebView() != null) {
       getBridge().getWebView().addJavascriptInterface(new OtaBridge(), "AndroidOta");
       getBridge().getWebView().addJavascriptInterface(new LogBridge(), "AndroidLog");
+    }
+  }
+
+  @Override
+  public void onResume() {
+    super.onResume();
+    maybeRestartForUpdate();
+  }
+
+  /**
+   * After an OTA install, some boxes keep the OLD process alive instead of
+   * killing it — so the app comes back to the foreground still running the old
+   * code (the user had to force-stop it). Detect that here: the INSTALLED
+   * versionCode (read from the package manager) is newer than the versionCode
+   * baked into the RUNNING binary (BuildConfig). When so, relaunch a FRESH
+   * process. On well-behaved devices the system already killed us, so the two
+   * always match and this is a no-op.
+   */
+  private void maybeRestartForUpdate() {
+    try {
+      long installed = installedVersionCode();
+      if (installed < 0 || sProcessVersionCode < 0 || installed <= sProcessVersionCode) return;
+
+      Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+      if (launch != null) {
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(launch); // we're in the foreground here, so this is allowed
+      }
+      finishAndRemoveTask();
+      new Handler(Looper.getMainLooper()).postDelayed(() -> System.exit(0), 250);
+    } catch (Exception ignored) {
+    }
+  }
+
+  /** Installed versionCode from the package manager, or -1 if unavailable. */
+  private long installedVersionCode() {
+    try {
+      PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+      return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+          ? pi.getLongVersionCode()
+          : pi.versionCode;
+    } catch (Exception e) {
+      return -1;
     }
   }
 
@@ -176,17 +229,10 @@ public class MainActivity extends BridgeActivity {
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
       evalJs("window.onOtaInstalling && window.onOtaInstalling()");
       startActivity(intent);
-      // The system installer is now in front. Tear down our old process so that
-      // when the user reopens after installing, Android starts a FRESH process
-      // with the new assets. Otherwise the stale WebView lingers and the user
-      // has to force-stop the app before the update shows.
-      new Handler(Looper.getMainLooper()).postDelayed(() -> {
-        try {
-          finishAndRemoveTask();
-        } catch (Exception ignored) {
-        }
-        System.exit(0);
-      }, 1500);
+      // Do NOT kill our process here — the system installer is still waiting for
+      // the user to tap "Install". When they return to the app after installing,
+      // onResume() -> maybeRestartForUpdate() detects the new version and does a
+      // clean restart, so no force-stop is needed.
     } catch (Exception e) {
       postError(e.getMessage());
     }
