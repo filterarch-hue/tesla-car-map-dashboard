@@ -19,7 +19,10 @@ import { stripElmStatus } from './mode22';
 export interface AhSignal {
   id: string;
   name: string;
-  /** Bit offset into the response, counting byte 0 = the 0x62 reply byte. */
+  /**
+   * Bit offset per OBDb: byte 0 is the FIRST data byte AFTER the `62 <pid>` echo
+   * (i.e. not counting the 3-byte service+DID response header).
+   */
   bix: number;
   len: number;
   mul?: number;
@@ -130,8 +133,37 @@ export interface Decoded {
   unit: string;
 }
 
-function cleanHex(s: string): string {
-  return stripElmStatus(s).replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+/**
+ * Reassemble an ELM327 ISO-TP multi-frame reply into one clean hex payload.
+ *
+ * With CAF on, a long reply is printed as a length header then one line per
+ * frame, each prefixed by a hex frame index: `0F6`,`0:62202A…`,`1:FFFF…`,…
+ * When the box strips the CRs the lines glue together as
+ * `0F60:62202A…1:FFFF…2:…`, so every chunk between colons ends with the NEXT
+ * frame's index digit. We must drop those index digits — leaving them in (the
+ * old bug) shifted every byte and corrupted all offsets. Single-frame replies
+ * have no colons and are just cleaned. The declared length (from the header)
+ * trims the ISO-TP padding (00/55/AA) off the tail.
+ */
+function reassembleIsoTp(s: string): string {
+  const stripped = stripElmStatus(s);
+  if (!stripped.includes(':')) {
+    return stripped.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+  }
+  const parts = stripped.split(':');
+  // parts[0] = <length><index0> — no data. Middle parts end with the next
+  // frame's index (drop 1 char). The final part is pure data.
+  let data = '';
+  for (let i = 1; i < parts.length; i++) {
+    let chunk = parts[i].replace(/[^0-9A-Fa-f]/g, '');
+    if (i < parts.length - 1) chunk = chunk.slice(0, -1);
+    data += chunk;
+  }
+  data = data.toUpperCase();
+  // Trim to the declared total length (header minus its trailing index digit).
+  const declared = parseInt(parts[0].replace(/[^0-9A-Fa-f]/g, '').slice(0, -1), 16);
+  if (declared > 0 && declared * 2 < data.length) data = data.slice(0, declared * 2);
+  return data;
 }
 
 /** Extract an unsigned big-endian bit field; multiplication keeps len up to 32 safe. */
@@ -149,12 +181,14 @@ function bits(bytes: number[], bix: number, len: number): number | null {
 
 /** Decode one command's response into named values. */
 export function decodeAhCommand(resp: string, cmd: AhCommand): Decoded[] {
-  const hex = cleanHex(resp);
+  const hex = reassembleIsoTp(resp);
   const marker = '62' + cmd.pid.toUpperCase();
   const at = hex.indexOf(marker);
   const bytes: number[] = [];
   if (at >= 0) {
-    for (let i = at; i + 1 < hex.length; i += 2) {
+    // OBDb bix is measured from the first byte AFTER the `62 <pid>` echo, so
+    // start the byte array there (skip the 3-byte response header).
+    for (let i = at + marker.length; i + 1 < hex.length; i += 2) {
       bytes.push(parseInt(hex.slice(i, i + 2), 16));
     }
   }
