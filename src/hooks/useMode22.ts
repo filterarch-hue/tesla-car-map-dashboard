@@ -258,9 +258,12 @@ export function useMode22(obd: ObdApi): Mode22Api {
       setState('configuring');
       o.pausePolling();
       await delay(150);
-      // ISO 15765-4 CAN 11-bit / 500 kbps — standard for Honda.
-      await o.raw('ATSP6', 3000);
+      // Keep the auto-negotiated protocol (ATSP0, set during the OBD handshake)
+      // — forcing ATSP6 here broke the already-working link on this car. Just a
+      // warm-up 0100 to make sure the protocol is locked (same path Mode 01 uses),
+      // then target the ECU with ATSH/ATCRA.
       await o.raw('ATCAF1', 2000); // auto ISO-TP reassembly of multi-frame data
+      await o.raw('0100', 4000); // warm-up: lock the auto protocol
       await o.raw('ATSH' + cfg.header, 2000);
       await o.raw(cfg.respFilter ? 'ATCRA' + cfg.respFilter : 'ATCRA', 2000);
       await o.raw('ATST32', 2000); // ~200 ms per-request timeout
@@ -332,8 +335,9 @@ export function useMode22(obd: ObdApi): Mode22Api {
     try {
       o.pausePolling();
       await delay(150);
-      await o.raw('ATSP6', 3000);
+      // Stay on the auto protocol (no ATSP6); warm up to lock it first.
       await o.raw('ATCAF1', 2000);
+      await o.raw('0100', 4000); // warm-up: lock the auto protocol
       await o.raw('ATST32', 2000);
       for (const h of ECU_HEADERS) {
         if (!ecuRunningRef.current) break;

@@ -142,7 +142,11 @@ export default function RawTerminalPanel({ obd, onClose }: RawTerminalPanelProps
       }
 
       // 3) UDS Mode 22 to the engine ECU, no session.
-      await run('ATSP6', 2500);
+      //    Stay on the auto protocol that 0100/0902 just proved works — forcing
+      //    ATSP6 broke the link on this car. Show the real protocol via ATDP.
+      const dp = await run('ATDP', 2000);
+      const dpTxt = stripElmStatus(dp).trim();
+      if (dpTxt) add('info', '→ โปรโตคอลที่ใช้จริง: ' + dpTxt);
       await run('ATCAF1', 2000);
       await run('ATSH7E0', 2000);
       await run('ATCRA7E8', 2000);

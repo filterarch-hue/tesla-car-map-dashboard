@@ -6,3 +6,6 @@ dist-ssr
 .env.local
 .DS_Store
 *.log
+
+# Build artifacts (attached to GitHub Releases instead)
+*.apk
