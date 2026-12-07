@@ -67,6 +67,10 @@ export class ObdManager {
   private notifyUuid = '';
   private buffer = '';
   private pending: ((resp: string) => void) | null = null;
+  /** Serializes commands: the ELM327 has one request slot, and the Mode 01
+   *  gauge poll and the 29-bit battery reads both call send(). Without this they
+   *  can clobber each other's `pending` and cross responses (card flickers to —). */
+  private busy: Promise<unknown> = Promise.resolve();
   private polling = false;
   private connected = false;
   private reading: ObdReading = { ...EMPTY_READING };
@@ -189,29 +193,39 @@ export class ObdManager {
     }
   }
 
-  /** Send an ELM327 command and await its `>`-terminated reply. */
+  /**
+   * Send an ELM327 command and await its `>`-terminated reply. Calls are
+   * serialized through `this.busy` so only one command is in flight at a time —
+   * the gauge poll and the battery reader share a single request slot.
+   */
   private send(cmd: string, timeout = 2500): Promise<string> {
-    return new Promise((resolve) => {
-      this.pending = resolve;
-      const t = setTimeout(() => {
-        if (this.pending) {
-          this.pending = null;
-          resolve('');
-        }
-      }, timeout);
-      const wrap = (r: string) => {
-        clearTimeout(t);
-        resolve(r);
-      };
-      this.pending = wrap;
-      BleClient.write(
-        this.deviceId!,
-        this.serviceUuid,
-        this.writeUuid,
-        textToDataView(cmd + '\r')
-      ).catch(() => {});
-      this.log(`» ${cmd}`);
-    });
+    const run = () =>
+      new Promise<string>((resolve) => {
+        const t = setTimeout(() => {
+          if (this.pending) {
+            this.pending = null;
+            resolve('');
+          }
+        }, timeout);
+        this.pending = (r: string) => {
+          clearTimeout(t);
+          resolve(r);
+        };
+        BleClient.write(
+          this.deviceId!,
+          this.serviceUuid,
+          this.writeUuid,
+          textToDataView(cmd + '\r')
+        ).catch(() => {});
+        this.log(`» ${cmd}`);
+      });
+    const p = this.busy.then(run, run);
+    // Keep the chain alive regardless of each command's outcome.
+    this.busy = p.then(
+      () => undefined,
+      () => undefined
+    );
+    return p;
   }
 
   private async handshake() {

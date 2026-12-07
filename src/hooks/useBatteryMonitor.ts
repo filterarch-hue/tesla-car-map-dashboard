@@ -65,18 +65,32 @@ export function useBatteryMonitor(obd: ObdApi, enabled: boolean): BatteryMonitor
         await ahInit(o);
         const { decoded } = await ahRead(o, BATTERY_CMD);
         const get = (id: string) => decoded.find((d) => d.id === id)?.value ?? null;
-        if (!cancelled) {
-          setSnapshot({
-            soc: get('SOC'),
-            packV: get('HVB_V'),
-            currentA: get('HVB_I'),
-            cellMaxSoc: get('CELL_MAX_SOC'),
-            cellMinSoc: get('CELL_MIN_SOC'),
-            cabinC: get('AAT_CAB'),
-            outsideC: get('AAT_OUT'),
+        const fresh = {
+          soc: get('SOC'),
+          packV: get('HVB_V'),
+          currentA: get('HVB_I'),
+          cellMaxSoc: get('CELL_MAX_SOC'),
+          cellMinSoc: get('CELL_MIN_SOC'),
+          cabinC: get('AAT_CAB'),
+          outsideC: get('AAT_OUT'),
+        };
+        // A timed-out / crossed read comes back all-null. Don't blank the card:
+        // keep the last good values and merge in whatever this read did return.
+        const gotSomething = Object.values(fresh).some((v) => v !== null);
+        if (!cancelled && gotSomething) {
+          setSnapshot((prev) => ({
+            soc: fresh.soc ?? prev?.soc ?? null,
+            packV: fresh.packV ?? prev?.packV ?? null,
+            currentA: fresh.currentA ?? prev?.currentA ?? null,
+            cellMaxSoc: fresh.cellMaxSoc ?? prev?.cellMaxSoc ?? null,
+            cellMinSoc: fresh.cellMinSoc ?? prev?.cellMinSoc ?? null,
+            cabinC: fresh.cabinC ?? prev?.cabinC ?? null,
+            outsideC: fresh.outsideC ?? prev?.outsideC ?? null,
             at: Date.now(),
-          });
+          }));
           setError(null);
+        } else if (!cancelled) {
+          setError('no-data');
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
