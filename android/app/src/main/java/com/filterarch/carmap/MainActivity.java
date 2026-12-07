@@ -170,6 +170,17 @@ public class MainActivity extends BridgeActivity {
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
       evalJs("window.onOtaInstalling && window.onOtaInstalling()");
       startActivity(intent);
+      // The system installer is now in front. Tear down our old process so that
+      // when the user reopens after installing, Android starts a FRESH process
+      // with the new assets. Otherwise the stale WebView lingers and the user
+      // has to force-stop the app before the update shows.
+      new Handler(Looper.getMainLooper()).postDelayed(() -> {
+        try {
+          finishAndRemoveTask();
+        } catch (Exception ignored) {
+        }
+        System.exit(0);
+      }, 1500);
     } catch (Exception e) {
       postError(e.getMessage());
     }

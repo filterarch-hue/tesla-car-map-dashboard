@@ -148,8 +148,20 @@ export default function RawTerminalPanel({ obd, onClose }: RawTerminalPanelProps
       const dpTxt = stripElmStatus(dp).trim();
       if (dpTxt) add('info', '→ โปรโตคอลที่ใช้จริง: ' + dpTxt);
       await run('ATCAF1', 2000);
+
+      // Is ATSH honored? The engine supports 0100 — send it through a physical
+      // header. A reply proves custom-header routing works, so later silence is
+      // the ECU, not the dongle. No reply points at a clone that ignores ATSH.
       await run('ATSH7E0', 2000);
       await run('ATCRA7E8', 2000);
+      const rEng = await run('0100', 4000);
+      const atshWorks = hx(rEng).includes('4100');
+      if (atshWorks) {
+        add('ok', '✓ ATSH ใช้ได้ — กล่องเครื่อง 7E0 ตอบ 0100 ผ่าน header ที่ตั้งเอง');
+      } else {
+        add('warn', '✗ ตั้ง ATSH7E0 แล้ว 0100 ไม่ตอบ — ดองเกิลอาจไม่รองรับการตั้ง header (ATSH)');
+      }
+
       await run('ATST64', 2000); // ~400 ms, generous
       const rA = parse22('F190', await run('22F190', 6000));
       if (rA.kind === 'positive') {
@@ -160,6 +172,9 @@ export default function RawTerminalPanel({ obd, onClose }: RawTerminalPanelProps
       }
       if (rA.kind === 'negative') {
         add('warn', `• 22 F190 ตอบ 7F (NRC ${rA.nrc}) — มีกล่องอยู่ที่ 7E0 แต่ปฏิเสธ`);
+      } else if (atshWorks) {
+        add('warn', '• 7E0 ตอบ 0100 ได้ แต่ 22F190 เงียบ — กล่องเครื่องน่าจะไม่รองรับ UDS Mode 22');
+        add('info', '→ กล่องแบตไฮบริดน่าจะอยู่ address อื่น ดูผลกวาด 0100 ด้านล่าง');
       } else {
         add('warn', '• 22 F190 ไม่ตอบ — ลองเปิด diagnostic session ก่อน');
       }
@@ -178,8 +193,21 @@ export default function RawTerminalPanel({ obd, onClose }: RawTerminalPanelProps
           add('warn', '• ยังไม่ตอบ — ดองเกิลอาจไม่รองรับการตั้ง header (ATSH/ATCRA) จริง');
         }
       } else {
-        add('warn', '• เปิด session ไม่ได้ (ไม่เห็น 50 03) — ดองเกิลอาจเมิน ATSH/ATSP หรือรถใช้โปรโตคอลอื่น');
-        add('info', '→ ลองกด ATDP ดูว่าโปรโตคอลที่ใช้จริงคืออะไร');
+        add('warn', '• เปิด session ไม่ได้ (ไม่เห็น 50 03)');
+      }
+
+      // Map which physical addresses answer 0100 — the reachable ECUs. Only
+      // meaningful when ATSH is honored; otherwise every address reads alike.
+      if (atshWorks) {
+        add('info', '— กวาดหากล่องที่ตอบ 0100 (7E0..7E7) —');
+        for (const h of ['7E0', '7E1', '7E2', '7E3', '7E4', '7E5', '7E6', '7E7']) {
+          await run('ATSH' + h, 1500);
+          await run('ATCRA', 1200);
+          const ok = hx(await run('0100', 2500)).includes('4100');
+          add(ok ? 'ok' : 'info', ok ? `${h} ✓ ตอบ` : `${h} — เงียบ`);
+        }
+      } else {
+        add('info', '→ ATSH ไม่ทำงาน — ดองเกิลตัวนี้อาจตั้ง header ไม่ได้ (คลอน BLE บางรุ่น)');
       }
       add('info', '── จบ ──');
     } finally {

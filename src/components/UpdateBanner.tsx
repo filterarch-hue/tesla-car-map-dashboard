@@ -112,6 +112,12 @@ export default function UpdateBanner({ ota }: UpdateBannerProps) {
             </div>
           )}
 
+          {phase === 'installing' && (
+            <div className="mt-1.5 text-xs text-zinc-400">
+              กดติดตั้งในหน้าที่เด้งขึ้น · แอปจะปิดเอง แล้วเปิดใหม่อีกครั้งเพื่อใช้เวอร์ชันใหม่
+            </div>
+          )}
+
           {(phase === 'available' || phase === 'needsPermission' || phase === 'error') && (
             <div className="mt-2 flex gap-2">
               {phase === 'error' ? (
