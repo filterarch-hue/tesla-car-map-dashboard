@@ -11,12 +11,14 @@ import {
   Loader2,
   Terminal,
   UploadCloud,
+  BatteryCharging,
 } from 'lucide-react';
 import type { Mode22Api } from '../hooks/useMode22';
 import type { ObdApi } from '../hooks/useObd';
 import { hexToAscii, rowsToCsv } from '../lib/mode22';
 import { uploadLog } from '../lib/logshare';
 import RawTerminalPanel from './RawTerminalPanel';
+import AccordReaderPanel from './AccordReaderPanel';
 
 interface Mode22PanelProps {
   m22: Mode22Api;
@@ -89,6 +91,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
   const busy = scanning || ecuScanning;
   const connected = obd.isConnected();
   const [rawOpen, setRawOpen] = useState(false);
+  const [accordOpen, setAccordOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
 
@@ -276,6 +279,15 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           >
             <Terminal className="h-4 w-4" />
             Terminal
+          </button>
+          <button
+            onClick={() => setAccordOpen(true)}
+            disabled={!connected || busy}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 text-sm font-semibold text-emerald-300 active:bg-emerald-500/25 disabled:opacity-40"
+            title="อ่านค่าที่รู้จักของ Accord Hybrid ผ่าน 29-bit (18DA01F1)"
+          >
+            <BatteryCharging className="h-4 w-4" />
+            Accord Hybrid
           </button>
           <button
             onClick={() => void findEcus()}
@@ -469,6 +481,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
       </div>
 
       {rawOpen && <RawTerminalPanel obd={obd} onClose={() => setRawOpen(false)} />}
+      {accordOpen && <AccordReaderPanel obd={obd} onClose={() => setAccordOpen(false)} />}
     </div>
   );
 }
