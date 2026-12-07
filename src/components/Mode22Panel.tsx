@@ -9,10 +9,12 @@ import {
   AlertTriangle,
   Radar,
   Loader2,
+  Terminal,
 } from 'lucide-react';
 import type { Mode22Api } from '../hooks/useMode22';
 import type { ObdApi } from '../hooks/useObd';
 import { hexToAscii } from '../lib/mode22';
+import RawTerminalPanel from './RawTerminalPanel';
 
 interface Mode22PanelProps {
   m22: Mode22Api;
@@ -84,6 +86,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
   const scanning = state === 'scanning' || state === 'configuring';
   const busy = scanning || ecuScanning;
   const connected = obd.isConnected();
+  const [rawOpen, setRawOpen] = useState(false);
 
   // Tick while scanning so the "changed" flash fades even without new data.
   const [now, setNow] = useState(() => Date.now());
@@ -207,6 +210,15 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
         </label>
 
         <div className="ml-auto flex flex-wrap gap-2">
+          <button
+            onClick={() => setRawOpen(true)}
+            disabled={!connected || busy}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 text-sm font-medium text-zinc-100 active:bg-zinc-800 disabled:opacity-40"
+            title="ยิงคำสั่ง ELM/OBD ดิบ + วินิจฉัยอัตโนมัติ"
+          >
+            <Terminal className="h-4 w-4" />
+            Terminal
+          </button>
           <button
             onClick={() => void findEcus()}
             disabled={!connected || busy}
@@ -384,6 +396,8 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           )}
         </div>
       </div>
+
+      {rawOpen && <RawTerminalPanel obd={obd} onClose={() => setRawOpen(false)} />}
     </div>
   );
 }
