@@ -221,16 +221,43 @@ public class MainActivity extends BridgeActivity {
   }
 
   private void doUpload(String text, String filename) {
-    // Try dpaste first (supports a 1-day auto-expiry), then paste.rs as a
-    // fallback. 0x0.st was dropped — it disabled anonymous uploads.
+    // termbin first: plain TCP (port 9999), NO TLS, so it dodges the box's
+    // missing-CA trust errors entirely. Fall back to paste.rs, then dpaste.
     StringBuilder err = new StringBuilder();
-    String url = tryDpaste(text, err);
+    String url = tryTermbin(text, err);
     if (url == null) url = tryPasteRs(text, err);
+    if (url == null) url = tryDpaste(text, err);
     if (url != null) {
       postLogResult(url);
     } else {
       postLogError(err.length() > 0 ? err.toString() : "อัปโหลดไม่สำเร็จ");
     }
+  }
+
+  /**
+   * termbin.com — a classic netcat pastebin over PLAIN TCP (port 9999). No TLS,
+   * so it sidesteps the box's "Trust anchor not found" cert failures. Write the
+   * text, half-close, and read back the short URL (nul-terminated).
+   */
+  private String tryTermbin(String text, StringBuilder err) {
+    java.net.Socket sock = null;
+    try {
+      sock = new java.net.Socket();
+      sock.connect(new java.net.InetSocketAddress("termbin.com", 9999), 15000);
+      sock.setSoTimeout(20000);
+      OutputStream os = sock.getOutputStream();
+      os.write((text == null ? "" : text).getBytes("UTF-8"));
+      os.flush();
+      sock.shutdownOutput();
+      String resp = readAll(sock.getInputStream()).replace("\u0000", "").trim();
+      if (resp.startsWith("http")) return resp;
+      err.append("termbin: ").append(resp.isEmpty() ? "empty reply" : resp);
+    } catch (Exception e) {
+      err.append("termbin: ").append(e.getMessage());
+    } finally {
+      if (sock != null) try { sock.close(); } catch (Exception ignore) {}
+    }
+    return null;
   }
 
   /** dpaste.com API v2 — expires in 1 day. Returns the paste URL or null. */

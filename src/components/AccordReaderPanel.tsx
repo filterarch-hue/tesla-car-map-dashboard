@@ -40,6 +40,7 @@ export default function AccordReaderPanel({ obd, onClose }: AccordReaderPanelPro
   const [status, setStatus] = useState('');
   const [uploading, setUploading] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
+  const [rawLines, setRawLines] = useState<string[]>([]);
   const connected = obd.isConnected();
   const rawRef = useRef<string[]>([]);
 
@@ -65,6 +66,7 @@ export default function AccordReaderPanel({ obd, onClose }: AccordReaderPanelPro
     setBusy(true);
     setShareMsg(null);
     rawRef.current = [];
+    setRawLines([]);
     setRows([]);
     try {
       setStatus('ตั้งค่าโหมด 29-bit…');
@@ -76,6 +78,7 @@ export default function AccordReaderPanel({ obd, onClose }: AccordReaderPanelPro
         rawRef.current.push(`[${cmd.group}] ${cmd.reqHeader} 22${cmd.pid}\n  raw: ${raw || '(no data)'}`);
         for (const d of decoded) out.push({ ...d, group: cmd.group });
         setRows([...out]);
+        setRawLines([...rawRef.current]);
       }
       const any = out.some((r) => r.value !== null);
       setStatus(
@@ -100,6 +103,7 @@ export default function AccordReaderPanel({ obd, onClose }: AccordReaderPanelPro
       setStatus('อ่านแรงดันเซลล์ 72 ค่า…');
       const { raw, decoded } = await ahRead(obd, ACCORD_CELLS_COMMAND);
       rawRef.current.push(`[เซลล์ 72] ${ACCORD_CELLS_COMMAND.reqHeader} 2228\n  raw: ${raw || '(no data)'}`);
+      setRawLines([...rawRef.current]);
       setCells(decoded);
       const vals = decoded.map((d) => d.value).filter((v): v is number => v !== null);
       setStatus(
@@ -231,6 +235,18 @@ export default function AccordReaderPanel({ obd, onClose }: AccordReaderPanelPro
             ))}
           </div>
         </div>
+      )}
+
+      {/* Raw hex — always visible so it can be photographed if upload fails */}
+      {rawLines.length > 0 && (
+        <details className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3" open>
+          <summary className="cursor-pointer text-xs font-semibold text-zinc-400">
+            RAW hex (ถ้าอัปโหลดไม่ได้ ถ่ายรูปตรงนี้ให้ Claude)
+          </summary>
+          <pre className="mt-2 max-h-56 select-text overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-snug text-zinc-300">
+            {rawLines.join('\n')}
+          </pre>
+        </details>
       )}
     </div>
   );
