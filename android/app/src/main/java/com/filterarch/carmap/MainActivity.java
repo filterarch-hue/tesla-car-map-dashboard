@@ -20,7 +20,12 @@ import androidx.core.content.FileProvider;
 
 import com.getcapacitor.BridgeActivity;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /**
  * Wraps the web app. Two native bridges into the page:
@@ -39,9 +44,10 @@ public class MainActivity extends BridgeActivity {
     super.onCreate(savedInstanceState);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-    // Expose the OTA installer to the page.
+    // Expose the OTA installer + log uploader to the page.
     if (getBridge() != null && getBridge().getWebView() != null) {
       getBridge().getWebView().addJavascriptInterface(new OtaBridge(), "AndroidOta");
+      getBridge().getWebView().addJavascriptInterface(new LogBridge(), "AndroidLog");
     }
   }
 
@@ -197,6 +203,89 @@ public class MainActivity extends BridgeActivity {
   private void postError(String msg) {
     String safe = (msg == null ? "unknown" : msg).replace("\\", "").replace("'", "");
     evalJs("window.onOtaError && window.onOtaError('" + safe + "')");
+  }
+
+  // --- Log sharing ---------------------------------------------------------
+
+  /**
+   * Uploads a log/text blob to 0x0.st (public paste, 24 h expiry) and hands the
+   * short URL back to the page. Runs natively to sidestep WebView CORS, same as
+   * the OTA download. The page relays the short URL so logs reach the assistant
+   * without photos.
+   */
+  public class LogBridge {
+    @JavascriptInterface
+    public void upload(final String text, final String filename) {
+      new Thread(() -> doUpload(text, filename)).start();
+    }
+  }
+
+  private void doUpload(String text, String filename) {
+    HttpURLConnection conn = null;
+    try {
+      final String name = (filename == null || filename.isEmpty()) ? "navidash-log.txt" : filename;
+      final String boundary = "----navidash" + System.currentTimeMillis();
+      final String crlf = "\r\n";
+
+      StringBuilder head = new StringBuilder();
+      head.append("--").append(boundary).append(crlf);
+      head.append("Content-Disposition: form-data; name=\"expires\"").append(crlf).append(crlf);
+      head.append("24").append(crlf); // auto-delete after 24 hours
+      head.append("--").append(boundary).append(crlf);
+      head.append("Content-Disposition: form-data; name=\"file\"; filename=\"").append(name).append("\"").append(crlf);
+      head.append("Content-Type: text/plain; charset=utf-8").append(crlf).append(crlf);
+
+      byte[] pre = head.toString().getBytes("UTF-8");
+      byte[] body = (text == null ? "" : text).getBytes("UTF-8");
+      byte[] tail = (crlf + "--" + boundary + "--" + crlf).getBytes("UTF-8");
+
+      URL url = new URL("https://0x0.st");
+      conn = (HttpURLConnection) url.openConnection();
+      conn.setDoOutput(true);
+      conn.setRequestMethod("POST");
+      conn.setConnectTimeout(15000);
+      conn.setReadTimeout(20000);
+      // 0x0.st rejects empty/default user agents; keep it generic (no personal data).
+      conn.setRequestProperty("User-Agent", "NaviDash-OBD/1.0");
+      conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+      conn.setFixedLengthStreamingMode(pre.length + body.length + tail.length);
+
+      OutputStream os = conn.getOutputStream();
+      os.write(pre);
+      os.write(body);
+      os.write(tail);
+      os.flush();
+      os.close();
+
+      int code = conn.getResponseCode();
+      InputStream is = code < 400 ? conn.getInputStream() : conn.getErrorStream();
+      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+      byte[] buf = new byte[4096];
+      int n;
+      while (is != null && (n = is.read(buf)) > 0) bo.write(buf, 0, n);
+      if (is != null) is.close();
+      String resp = bo.toString("UTF-8").trim();
+
+      if (code >= 200 && code < 300 && resp.startsWith("http")) {
+        postLogResult(resp);
+      } else {
+        postLogError("HTTP " + code + (resp.isEmpty() ? "" : ": " + resp));
+      }
+    } catch (Exception e) {
+      postLogError(e.getMessage());
+    } finally {
+      if (conn != null) conn.disconnect();
+    }
+  }
+
+  private void postLogResult(String url) {
+    String safe = url.replace("\\", "").replace("'", "");
+    evalJs("window.onLogUploaded && window.onLogUploaded('" + safe + "')");
+  }
+
+  private void postLogError(String msg) {
+    String safe = (msg == null ? "unknown" : msg).replace("\\", "").replace("'", "");
+    evalJs("window.onLogUploadError && window.onLogUploadError('" + safe + "')");
   }
 
   // --- Steering-wheel / hardware keys --------------------------------------

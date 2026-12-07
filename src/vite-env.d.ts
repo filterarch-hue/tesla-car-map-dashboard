@@ -32,4 +32,15 @@ interface Window {
   onOtaNeedsPermission?: () => void;
   /** Native → web: a download/install error occurred. */
   onOtaError?: (message: string) => void;
+
+  // --- Log-share bridge (Android ⇆ web) ---
+  /** Native log uploader injected by MainActivity (Android only). */
+  AndroidLog?: {
+    /** Upload text to a public paste (0x0.st, 24 h expiry); replies via callbacks. */
+    upload: (text: string, filename: string) => void;
+  };
+  /** Native → web: upload succeeded, with the short URL. */
+  onLogUploaded?: (url: string) => void;
+  /** Native → web: upload failed. */
+  onLogUploadError?: (message: string) => void;
 }

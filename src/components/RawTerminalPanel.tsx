@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { X, Terminal, Loader2, Stethoscope, CornerDownLeft } from 'lucide-react';
+import { X, Terminal, Loader2, Stethoscope, CornerDownLeft, UploadCloud } from 'lucide-react';
 import type { ObdApi } from '../hooks/useObd';
 import { parse22, stripElmStatus } from '../lib/mode22';
+import { uploadLog } from '../lib/logshare';
 
 interface RawTerminalPanelProps {
   obd: ObdApi;
@@ -44,6 +45,7 @@ export default function RawTerminalPanel({ obd, onClose }: RawTerminalPanelProps
   const [lines, setLines] = useState<Line[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const connected = obd.isConnected();
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -215,6 +217,22 @@ export default function RawTerminalPanel({ obd, onClose }: RawTerminalPanelProps
     }
   }, [busy, connected, run, add]);
 
+  /** Upload the whole terminal log to a paste and print the short URL. */
+  const shareLog = useCallback(async () => {
+    if (uploading || lines.length === 0) return;
+    setUploading(true);
+    add('info', '📤 กำลังอัปโหลดล็อก…');
+    const text = lines.map((l) => l.text).join('\n');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const res = await uploadLog(text, `navidash-terminal-${stamp}.txt`);
+    if (res.ok && res.url) {
+      add('ok', '📤 อัปโหลดแล้ว — ส่งลิงก์นี้ให้ Claude: ' + res.url);
+    } else {
+      add('warn', '✗ อัปโหลดล็อกไม่สำเร็จ: ' + (res.error ?? 'unknown'));
+    }
+    setUploading(false);
+  }, [uploading, lines, add]);
+
   const toneClass: Record<Line['dir'], string> = {
     tx: 'text-sky-300',
     rx: 'text-zinc-200',
@@ -250,6 +268,15 @@ export default function RawTerminalPanel({ obd, onClose }: RawTerminalPanelProps
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Stethoscope className="h-4 w-4" />}
           วินิจฉัยอัตโนมัติ (7E0)
+        </button>
+        <button
+          onClick={() => void shareLog()}
+          disabled={uploading || lines.length === 0}
+          className="flex min-h-touch items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 px-4 text-sm font-medium text-sky-300 active:bg-sky-500/25 disabled:opacity-40"
+          title="อัปโหลดล็อกนี้ แล้วได้ลิงก์สั้นไว้ส่งให้ Claude อ่าน"
+        >
+          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
+          ส่งล็อกให้ Claude
         </button>
         <button
           onClick={() => setLines([])}

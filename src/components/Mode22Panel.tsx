@@ -10,10 +10,12 @@ import {
   Radar,
   Loader2,
   Terminal,
+  UploadCloud,
 } from 'lucide-react';
 import type { Mode22Api } from '../hooks/useMode22';
 import type { ObdApi } from '../hooks/useObd';
-import { hexToAscii } from '../lib/mode22';
+import { hexToAscii, rowsToCsv } from '../lib/mode22';
+import { uploadLog } from '../lib/logshare';
 import RawTerminalPanel from './RawTerminalPanel';
 
 interface Mode22PanelProps {
@@ -87,6 +89,57 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
   const busy = scanning || ecuScanning;
   const connected = obd.isConnected();
   const [rawOpen, setRawOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [shareMsg, setShareMsg] = useState<string | null>(null);
+
+  /** Build a plain-text report of the current scan state + CSV. */
+  const buildReport = (): string => {
+    const lines: string[] = [];
+    lines.push('=== NaviDash Mode 22 log ===');
+    lines.push(`time: ${new Date().toISOString()}`);
+    lines.push(`app: v${__APP_VERSION__}`);
+    lines.push(
+      `config: header=${config.header} filter=${config.respFilter || '(any)'} ` +
+        `did=${config.startDid}..${config.endDid} delay=${config.perDidDelayMs}ms loop=${config.loop}`
+    );
+    lines.push(`counts: data=${counts.data}  7F=${counts.nak}  none=${counts.none}`);
+    lines.push('');
+    lines.push('find-ECU (22F190 -> 7E0..7E7):');
+    if (ecus.length === 0) {
+      lines.push('  (not run)');
+    } else {
+      for (const e of ecus) {
+        lines.push(`  ${e.header}: ${e.kind}${e.info ? ' ' + e.info : ''}`);
+      }
+    }
+    lines.push('');
+    lines.push(`responders (non-7F): ${live.length}`);
+    for (const e of live) {
+      lines.push(
+        `  ${e.did}  ${e.bytes}B  x${e.changes}  ${e.data}  "${hexToAscii(e.data)}"`
+      );
+    }
+    lines.push('');
+    lines.push(`CSV rows: ${rows.length}`);
+    if (rows.length > 0) {
+      lines.push(rowsToCsv(rows).trimEnd());
+    }
+    return lines.join('\n');
+  };
+
+  const shareLog = async () => {
+    if (uploading) return;
+    setUploading(true);
+    setShareMsg('กำลังอัปโหลดล็อก…');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const res = await uploadLog(buildReport(), `navidash-mode22-${stamp}.txt`);
+    setShareMsg(
+      res.ok && res.url
+        ? `📤 อัปโหลดแล้ว — ส่งลิงก์นี้ให้ Claude: ${res.url}`
+        : `✗ อัปโหลดไม่สำเร็จ: ${res.error ?? 'unknown'}`
+    );
+    setUploading(false);
+  };
 
   // Tick while scanning so the "changed" flash fades even without new data.
   const [now, setNow] = useState(() => Date.now());
@@ -152,6 +205,11 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
       {lastSave && (
         <div className="truncate rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 font-mono text-[11px] text-zinc-400">
           {lastSave}
+        </div>
+      )}
+      {shareMsg && (
+        <div className="break-all rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 font-mono text-[11px] text-sky-200">
+          {shareMsg}
         </div>
       )}
 
@@ -257,6 +315,19 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           >
             <Download className="h-4 w-4" />
             บันทึก CSV ({rows.length})
+          </button>
+          <button
+            onClick={() => void shareLog()}
+            disabled={uploading || busy}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 px-4 text-sm font-medium text-sky-300 active:bg-sky-500/25 disabled:opacity-40"
+            title="อัปโหลดผลสแกน + CSV แล้วได้ลิงก์สั้นไว้ส่งให้ Claude อ่าน"
+          >
+            {uploading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <UploadCloud className="h-4 w-4" />
+            )}
+            ส่งล็อกให้ Claude
           </button>
           <button
             onClick={clear}
