@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Terminal, Loader2, Stethoscope, CornerDownLeft } from 'lucide-react';
 import type { ObdApi } from '../hooks/useObd';
-import { parse22 } from '../lib/mode22';
+import { parse22, stripElmStatus } from '../lib/mode22';
 
 interface RawTerminalPanelProps {
   obd: ObdApi;
@@ -10,14 +10,15 @@ interface RawTerminalPanelProps {
 
 type Line = { dir: 'tx' | 'rx' | 'info' | 'ok' | 'warn'; text: string };
 
-/** Strip spaces → uppercase hex for matching. */
+/** Strip ELM status words + non-hex → uppercase hex for matching. */
 function hx(s: string): string {
-  return s.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+  return stripElmStatus(s).replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
 }
 function noData(resp: string): boolean {
+  const cleaned = stripElmStatus(resp);
   return (
     !hx(resp) ||
-    /NO DATA|ERROR|UNABLE|STOPPED|SEARCHING|BUFFER|CAN ERROR|\?/i.test(resp)
+    /NO DATA|ERROR|UNABLE|STOPPED|BUFFER|CAN ERROR|\?/i.test(cleaned)
   );
 }
 

@@ -31,14 +31,26 @@ export interface DidResult {
   nrc?: string;
 }
 
+/**
+ * Remove transient ELM327 status words that can prefix an otherwise-valid
+ * reply. "SEARCHING..." is printed on the first request after a protocol
+ * (re)init, immediately followed by the real data on the same line — if we
+ * don't strip it first, (a) its letters (E/A/C/B…) leak into the parsed hex,
+ * and (b) a naive "contains SEARCHING" check throws the whole good reply away.
+ */
+export function stripElmStatus(s: string): string {
+  return s.replace(/SEARCHING\.*/gi, '').replace(/BUS ?INIT:?\.*/gi, '');
+}
+
 /** Parse the ELM327 reply to a `22 <did>` request. */
 export function parse22(did: string, resp: string): DidResult {
   const raw = resp.trim();
   const d = did.toUpperCase();
-  const hex = resp.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+  const cleaned = stripElmStatus(resp);
+  const hex = cleaned.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
   if (
     !hex ||
-    /NO DATA|ERROR|UNABLE|STOPPED|SEARCHING|BUFFER|CAN ERROR|\?/i.test(resp)
+    /NO DATA|ERROR|UNABLE|STOPPED|BUFFER|CAN ERROR|\?/i.test(cleaned)
   ) {
     return { did: d, kind: 'nodata', raw, data: '' };
   }
