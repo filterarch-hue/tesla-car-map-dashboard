@@ -221,61 +221,93 @@ public class MainActivity extends BridgeActivity {
   }
 
   private void doUpload(String text, String filename) {
+    // Try dpaste first (supports a 1-day auto-expiry), then paste.rs as a
+    // fallback. 0x0.st was dropped — it disabled anonymous uploads.
+    StringBuilder err = new StringBuilder();
+    String url = tryDpaste(text, err);
+    if (url == null) url = tryPasteRs(text, err);
+    if (url != null) {
+      postLogResult(url);
+    } else {
+      postLogError(err.length() > 0 ? err.toString() : "อัปโหลดไม่สำเร็จ");
+    }
+  }
+
+  /** dpaste.com API v2 — expires in 1 day. Returns the paste URL or null. */
+  private String tryDpaste(String text, StringBuilder err) {
     HttpURLConnection conn = null;
     try {
-      final String name = (filename == null || filename.isEmpty()) ? "navidash-log.txt" : filename;
-      final String boundary = "----navidash" + System.currentTimeMillis();
-      final String crlf = "\r\n";
-
-      StringBuilder head = new StringBuilder();
-      head.append("--").append(boundary).append(crlf);
-      head.append("Content-Disposition: form-data; name=\"expires\"").append(crlf).append(crlf);
-      head.append("24").append(crlf); // auto-delete after 24 hours
-      head.append("--").append(boundary).append(crlf);
-      head.append("Content-Disposition: form-data; name=\"file\"; filename=\"").append(name).append("\"").append(crlf);
-      head.append("Content-Type: text/plain; charset=utf-8").append(crlf).append(crlf);
-
-      byte[] pre = head.toString().getBytes("UTF-8");
-      byte[] body = (text == null ? "" : text).getBytes("UTF-8");
-      byte[] tail = (crlf + "--" + boundary + "--" + crlf).getBytes("UTF-8");
-
-      URL url = new URL("https://0x0.st");
-      conn = (HttpURLConnection) url.openConnection();
+      String body = "syntax=text&expiry_days=1&title=navidash&content="
+          + java.net.URLEncoder.encode(text == null ? "" : text, "UTF-8");
+      byte[] out = body.getBytes("UTF-8");
+      URL u = new URL("https://dpaste.com/api/v2/");
+      conn = (HttpURLConnection) u.openConnection();
       conn.setDoOutput(true);
       conn.setRequestMethod("POST");
       conn.setConnectTimeout(15000);
       conn.setReadTimeout(20000);
-      // 0x0.st rejects empty/default user agents; keep it generic (no personal data).
       conn.setRequestProperty("User-Agent", "NaviDash-OBD/1.0");
-      conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-      conn.setFixedLengthStreamingMode(pre.length + body.length + tail.length);
-
+      conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+      conn.setFixedLengthStreamingMode(out.length);
       OutputStream os = conn.getOutputStream();
-      os.write(pre);
-      os.write(body);
-      os.write(tail);
+      os.write(out);
       os.flush();
       os.close();
-
       int code = conn.getResponseCode();
-      InputStream is = code < 400 ? conn.getInputStream() : conn.getErrorStream();
-      ByteArrayOutputStream bo = new ByteArrayOutputStream();
-      byte[] buf = new byte[4096];
-      int n;
-      while (is != null && (n = is.read(buf)) > 0) bo.write(buf, 0, n);
-      if (is != null) is.close();
-      String resp = bo.toString("UTF-8").trim();
-
-      if (code >= 200 && code < 300 && resp.startsWith("http")) {
-        postLogResult(resp);
-      } else {
-        postLogError("HTTP " + code + (resp.isEmpty() ? "" : ": " + resp));
+      String resp = readAll(code < 400 ? conn.getInputStream() : conn.getErrorStream()).trim();
+      if (code >= 200 && code < 300) {
+        String link = resp.replace("\"", "").trim();
+        if (link.startsWith("http")) return link;
       }
+      err.append("dpaste HTTP ").append(code);
     } catch (Exception e) {
-      postLogError(e.getMessage());
+      err.append("dpaste: ").append(e.getMessage());
     } finally {
       if (conn != null) conn.disconnect();
     }
+    return null;
+  }
+
+  /** paste.rs — raw text POST; the body is the paste URL. Returns it or null. */
+  private String tryPasteRs(String text, StringBuilder err) {
+    HttpURLConnection conn = null;
+    try {
+      byte[] out = (text == null ? "" : text).getBytes("UTF-8");
+      URL u = new URL("https://paste.rs");
+      conn = (HttpURLConnection) u.openConnection();
+      conn.setDoOutput(true);
+      conn.setRequestMethod("POST");
+      conn.setConnectTimeout(15000);
+      conn.setReadTimeout(20000);
+      conn.setRequestProperty("User-Agent", "NaviDash-OBD/1.0");
+      conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+      conn.setFixedLengthStreamingMode(out.length);
+      OutputStream os = conn.getOutputStream();
+      os.write(out);
+      os.flush();
+      os.close();
+      int code = conn.getResponseCode();
+      String resp = readAll(code < 400 ? conn.getInputStream() : conn.getErrorStream()).trim();
+      if (code >= 200 && code < 300 && resp.startsWith("http")) return resp;
+      if (err.length() > 0) err.append(" | ");
+      err.append("paste.rs HTTP ").append(code);
+    } catch (Exception e) {
+      if (err.length() > 0) err.append(" | ");
+      err.append("paste.rs: ").append(e.getMessage());
+    } finally {
+      if (conn != null) conn.disconnect();
+    }
+    return null;
+  }
+
+  private String readAll(InputStream is) throws Exception {
+    if (is == null) return "";
+    ByteArrayOutputStream bo = new ByteArrayOutputStream();
+    byte[] buf = new byte[4096];
+    int n;
+    while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+    is.close();
+    return bo.toString("UTF-8");
   }
 
   private void postLogResult(String url) {
