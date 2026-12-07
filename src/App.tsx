@@ -13,6 +13,7 @@ import NavMapControls from './components/NavMapControls';
 import CarOverlay3D from './components/CarOverlay3D';
 import ObdDebugPanel from './components/ObdDebugPanel';
 import Mode22Panel from './components/Mode22Panel';
+import BatteryCard from './components/BatteryCard';
 import UpdateBanner from './components/UpdateBanner';
 import { useGeolocation } from './hooks/useGeolocation';
 import { useObd } from './hooks/useObd';
@@ -568,6 +569,15 @@ export default function App() {
             onCheckUpdate={ota.recheck}
             updateAvailable={ota.phase === 'available'}
             appVersion={ota.current || __APP_VERSION__}
+          />
+
+          {/* Always-on HV battery card (polls 29-bit 202A in the background).
+              Paused while a manual OBD/Mode 22 panel or search is open. */}
+          <BatteryCard
+            obd={obd}
+            enabled={
+              obd.status.state === 'ready' && !searchOpen && !mode22Open && !obdOpen
+            }
           />
 
           {/* My-location only (pinch to zoom) */}
