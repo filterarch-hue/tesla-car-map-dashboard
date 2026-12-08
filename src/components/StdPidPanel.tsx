@@ -18,6 +18,8 @@ interface StdPidPanelProps {
 interface Row {
   pid: StdPid;
   value: number | null;
+  /** Text display for status/enum PIDs (overrides the numeric value). */
+  text: string | null;
   raw: string;
 }
 
@@ -84,11 +86,16 @@ export default function StdPidPanel({ obd, onClose }: StdPidPanelProps) {
         setStatus(`อ่าน 01${p.pid} · ${p.name}…`);
         const resp = await obd.raw('01' + p.pid, 2500);
         const bytes = readStdBytes(p.pid, resp);
-        out.push({ pid: p, value: bytes ? p.decode(bytes) : null, raw: resp });
+        out.push({
+          pid: p,
+          value: bytes ? p.decode(bytes) : null,
+          text: bytes && p.text ? p.text(bytes) : null,
+          raw: resp,
+        });
         rawRef.current.push(`01${p.pid} (${p.name}) -> ${resp || '(no data)'}`);
         setRows([...out]);
       }
-      const got = out.filter((r) => r.value !== null).length;
+      const got = out.filter((r) => r.value !== null || r.text !== null).length;
       setStatus(
         toRead.length === 0
           ? 'สแกนเสร็จ แต่ไม่พบ PID มาตรฐานที่เรารู้จัก — กด "ส่งล็อกให้ Claude"'
@@ -110,7 +117,9 @@ export default function StdPidPanel({ obd, onClose }: StdPidPanelProps) {
       `time: ${new Date().toISOString()}\napp: v${__APP_VERSION__}\n\n` +
       `SUPPORTED PIDs (${supported.length}): ${supported.join(' ')}\n\n` +
       'DECODED:\n' +
-      rows.map((r) => `  01${r.pid.pid} ${r.pid.name}: ${fmt(r.value)} ${r.pid.unit}`).join('\n') +
+      rows
+        .map((r) => `  01${r.pid.pid} ${r.pid.name}: ${r.text ?? `${fmt(r.value)} ${r.pid.unit}`}`)
+        .join('\n') +
       '\n\nRAW:\n' +
       rawRef.current.join('\n');
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -174,26 +183,37 @@ export default function StdPidPanel({ obd, onClose }: StdPidPanelProps) {
       {/* Decoded values */}
       {rows.length > 0 && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {rows.map((r) => (
-            <div
-              key={r.pid.id}
-              className={`rounded-xl border px-3 py-2 ${
-                r.value === null ? 'border-zinc-800 bg-zinc-900/60' : 'border-zinc-700 bg-zinc-900'
-              }`}
-            >
-              <div className="truncate text-[11px] text-zinc-500">
-                {r.pid.name} <span className="text-zinc-600">· {r.pid.pid}</span>
-              </div>
+          {rows.map((r) => {
+            const empty = r.value === null && r.text === null;
+            return (
               <div
-                className={`font-mono text-lg font-bold tabular-nums ${
-                  r.value === null ? 'text-zinc-600' : 'text-zinc-100'
+                key={r.pid.id}
+                className={`rounded-xl border px-3 py-2 ${
+                  empty ? 'border-zinc-800 bg-zinc-900/60' : 'border-zinc-700 bg-zinc-900'
                 }`}
               >
-                {fmt(r.value)}
-                <span className="ml-1 text-xs font-normal text-zinc-500">{r.pid.unit}</span>
+                <div className="truncate text-[11px] text-zinc-500">
+                  {r.pid.name} <span className="text-zinc-600">· {r.pid.pid}</span>
+                </div>
+                {r.text !== null ? (
+                  <div
+                    className={`text-sm font-semibold ${empty ? 'text-zinc-600' : 'text-zinc-100'}`}
+                  >
+                    {r.text ?? '—'}
+                  </div>
+                ) : (
+                  <div
+                    className={`font-mono text-lg font-bold tabular-nums ${
+                      r.value === null ? 'text-zinc-600' : 'text-zinc-100'
+                    }`}
+                  >
+                    {fmt(r.value)}
+                    <span className="ml-1 text-xs font-normal text-zinc-500">{r.pid.unit}</span>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
