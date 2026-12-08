@@ -13,6 +13,7 @@ import {
   UploadCloud,
   BatteryCharging,
   Radio,
+  Gauge,
 } from 'lucide-react';
 import type { Mode22Api } from '../hooks/useMode22';
 import type { ObdApi } from '../hooks/useObd';
@@ -21,6 +22,7 @@ import { uploadLog } from '../lib/logshare';
 import RawTerminalPanel from './RawTerminalPanel';
 import AccordReaderPanel from './AccordReaderPanel';
 import CanSniffPanel from './CanSniffPanel';
+import StdPidPanel from './StdPidPanel';
 
 interface Mode22PanelProps {
   m22: Mode22Api;
@@ -95,6 +97,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
   const [rawOpen, setRawOpen] = useState(false);
   const [accordOpen, setAccordOpen] = useState(false);
   const [sniffOpen, setSniffOpen] = useState(false);
+  const [stdOpen, setStdOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
 
@@ -291,6 +294,15 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           >
             <BatteryCharging className="h-4 w-4" />
             Accord Hybrid
+          </button>
+          <button
+            onClick={() => setStdOpen(true)}
+            disabled={!connected || busy}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 text-sm font-semibold text-emerald-300 active:bg-emerald-500/25 disabled:opacity-40"
+            title="สแกน + อ่าน PID มาตรฐาน OBD-II (29-bit ถาม-ตอบ)"
+          >
+            <Gauge className="h-4 w-4" />
+            PID มาตรฐาน
           </button>
           <button
             onClick={() => setSniffOpen(true)}
@@ -495,6 +507,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
       {rawOpen && <RawTerminalPanel obd={obd} onClose={() => setRawOpen(false)} />}
       {accordOpen && <AccordReaderPanel obd={obd} onClose={() => setAccordOpen(false)} />}
       {sniffOpen && <CanSniffPanel obd={obd} onClose={() => setSniffOpen(false)} />}
+      {stdOpen && <StdPidPanel obd={obd} onClose={() => setStdOpen(false)} />}
     </div>
   );
 }
