@@ -31,6 +31,8 @@ export interface OtaApi {
   install: () => void;
   dismiss: () => void;
   recheck: () => void;
+  /** Ask the native wrapper to cold-restart into the newly installed version. */
+  restart: () => void;
 }
 
 /** Checks GitHub Releases on mount and drives the in-app update flow. */
@@ -118,5 +120,13 @@ export function useOta(): OtaApi {
     void check();
   }, [check]);
 
-  return { phase, current, update, progress, error, announce, install, dismiss, recheck };
+  const restart = useCallback(() => {
+    try {
+      (window as unknown as { AndroidOta?: { restartApp?: () => void } }).AndroidOta?.restartApp?.();
+    } catch {
+      /* ignore — native bridge only exists on the head unit */
+    }
+  }, []);
+
+  return { phase, current, update, progress, error, announce, install, dismiss, recheck, restart };
 }

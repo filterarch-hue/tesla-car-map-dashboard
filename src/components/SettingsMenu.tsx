@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Settings, Bluetooth, Box, Square, RefreshCw } from 'lucide-react';
+import { Settings, Bluetooth, Box, Square, RefreshCw, Map, MapPinned } from 'lucide-react';
 import type { MapDimension } from '../types';
 
 interface SettingsMenuProps {
   dimension: MapDimension;
+  mapOn: boolean;
   obdReady: boolean;
+  onToggleMap: () => void;
   onToggleDimension: () => void;
   onOpenObd: () => void;
   onCheckUpdate: () => void;
@@ -16,7 +18,9 @@ interface SettingsMenuProps {
  *  they don't clutter the map. */
 export default function SettingsMenu({
   dimension,
+  mapOn,
   obdReady,
+  onToggleMap,
   onToggleDimension,
   onOpenObd,
   onCheckUpdate,
@@ -42,18 +46,32 @@ export default function SettingsMenu({
       {open && (
         <div className="flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-2 shadow-panel backdrop-blur-md">
           <button
-            onClick={() => {
-              onToggleDimension();
-            }}
+            onClick={onToggleMap}
             className="flex min-h-touch items-center gap-3 rounded-xl px-3 text-zinc-100 active:bg-zinc-800"
           >
-            {dimension === '3D' ? (
-              <Box className="h-5 w-5 text-accent-soft" />
+            {mapOn ? (
+              <MapPinned className="h-5 w-5 text-accent-soft" />
             ) : (
-              <Square className="h-5 w-5" />
+              <Map className="h-5 w-5 text-zinc-400" />
             )}
-            <span className="text-sm font-medium">มุมมอง {dimension}</span>
+            <span className="text-sm font-medium">แผนที่ {mapOn ? 'เปิด' : 'ปิด'}</span>
           </button>
+
+          {mapOn && (
+            <button
+              onClick={() => {
+                onToggleDimension();
+              }}
+              className="flex min-h-touch items-center gap-3 rounded-xl px-3 text-zinc-100 active:bg-zinc-800"
+            >
+              {dimension === '3D' ? (
+                <Box className="h-5 w-5 text-accent-soft" />
+              ) : (
+                <Square className="h-5 w-5" />
+              )}
+              <span className="text-sm font-medium">มุมมอง {dimension}</span>
+            </button>
+          )}
           <button
             onClick={() => {
               setOpen(false);

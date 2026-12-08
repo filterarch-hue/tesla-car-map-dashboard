@@ -1,6 +1,8 @@
 package com.filterarch.carmap;
 
+import android.app.AlarmManager;
 import android.app.DownloadManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -12,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.WindowManager;
@@ -104,25 +107,60 @@ public class MainActivity extends BridgeActivity {
   }
 
   /**
-   * Relaunch into a FRESH process so the new code actually runs. Kill ourselves
-   * immediately after requesting the relaunch so the activity can't come back up
-   * in this dying (old-code) process. If the launch was blocked (we were in the
-   * background), the app just closes and reopening from the icon is enough — far
-   * better than having to force-stop.
+   * Relaunch into a FRESH process so the new code actually runs.
+   *
+   * The previous version did `startActivity(); Runtime.exit(0)` — but the start
+   * is an async IPC to system_server, and killing the process immediately raced
+   * it, so on this box the relaunch was dropped and the old (foreground) process
+   * lingered → the user had to force-stop. Now we hand the relaunch to
+   * AlarmManager, which fires it AFTER we're dead, guaranteeing a cold start.
+   * Even if the alarm is ever blocked, the process still exits, so a plain
+   * reopen from the icon loads the new code — no force-stop either way.
    */
   private void relaunchFresh() {
     if (restarting) return;
     restarting = true;
     updateWatcher.removeCallbacksAndMessages(null);
+    scheduleRestart(this);
+    // Give the alarm a beat to register with system_server, then die.
+    new Handler(Looper.getMainLooper()).postDelayed(
+        () -> Runtime.getRuntime().exit(0), 300);
+  }
+
+  /**
+   * Schedule a cold relaunch of the launcher activity ~600 ms out via
+   * AlarmManager, so it survives this process being killed. Uses an inexact
+   * alarm (no SCHEDULE_EXACT_ALARM permission needed). Safe to call from a
+   * BroadcastReceiver too (MY_PACKAGE_REPLACED).
+   */
+  static void scheduleRestart(Context ctx) {
     try {
-      Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
-      if (launch != null) {
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(launch);
+      Intent launch =
+          ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+      if (launch == null) return;
+      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+      int flags = PendingIntent.FLAG_CANCEL_CURRENT;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+      PendingIntent pi = PendingIntent.getActivity(ctx, 0x51A, launch, flags);
+      AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+      if (am != null) {
+        am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 600, pi);
       }
     } catch (Exception ignored) {
     }
-    Runtime.getRuntime().exit(0);
+  }
+
+  /**
+   * Fired by the system after our package is updated (manifest-registered). On
+   * boxes where onResume / the file-watcher can't detect the swap (same APK
+   * path, cached versionCode), this is the reliable signal — schedule a cold
+   * relaunch into the new code.
+   */
+  public static class UpdateReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+      scheduleRestart(ctx);
+    }
   }
 
   /** Installed versionCode from the package manager, or -1 if unavailable. */
@@ -157,6 +195,13 @@ public class MainActivity extends BridgeActivity {
     @JavascriptInterface
     public void downloadAndInstall(final String url, final String filename) {
       runOnUiThread(() -> startOtaDownload(url, filename));
+    }
+
+    /** Guaranteed fallback: user taps "restart" after installing (foreground,
+     *  so the relaunch is never blocked). Turns a force-stop into one tap. */
+    @JavascriptInterface
+    public void restartApp() {
+      runOnUiThread(() -> relaunchFresh());
     }
   }
 

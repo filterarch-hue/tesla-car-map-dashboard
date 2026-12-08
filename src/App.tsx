@@ -26,6 +26,8 @@ import {
   savePlace,
   loadActiveDestination,
   saveActiveDestination,
+  loadShowMap,
+  saveShowMap,
 } from './lib/storage';
 import {
   distanceMeters,
@@ -67,6 +69,9 @@ export default function App() {
   const [dimension, setDimension] = useState<MapDimension>('3D');
   const [orientation, setOrientation] = useState<MapOrientation>('north');
   const [searchOpen, setSearchOpen] = useState(false);
+  // Map is hidden by default on the head unit until it's reliable; toggle in the
+  // gear menu. When off, the app runs as a map-free dashboard (OBD/battery/PID).
+  const [showMap, setShowMap] = useState(() => loadShowMap());
   const [trafficOn, setTrafficOn] = useState(true);
   // 3D car model is GPU-heavy; default to the smooth flat arrow on weak head
   // units, let the user opt into the 3D Accord.
@@ -404,6 +409,13 @@ export default function App() {
     }));
   }, [previewResult, previewIndex]);
 
+  const toggleMap = () =>
+    setShowMap((v) => {
+      const next = !v;
+      saveShowMap(next);
+      return next;
+    });
+
   const toggleDimension = () =>
     setDimension((d) => (d === '3D' ? '2D' : '3D'));
   const toggleOrientation = () =>
@@ -416,33 +428,40 @@ export default function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
-      <MapContainer
-        dimension={dimension}
-        orientation={orientation}
-        heading={heading}
-        center={origin}
-        userLocation={carPos}
-        routeGeom={routeGeom}
-        previewPaths={previewPaths}
-        traffic={isNav && trafficOn}
-        minimalLabels={isNav}
-        chase={isNav}
-        follow={following}
-        onUserPan={() => setFollowing(false)}
-        hideVehicleMarker={car3dActive}
-        onMapReady={(m) => {
-          mapRef.current = m;
-          setMapObj(m);
-        }}
-      />
+      {showMap ? (
+        <MapContainer
+          dimension={dimension}
+          orientation={orientation}
+          heading={heading}
+          center={origin}
+          userLocation={carPos}
+          routeGeom={routeGeom}
+          previewPaths={previewPaths}
+          traffic={isNav && trafficOn}
+          minimalLabels={isNav}
+          chase={isNav}
+          follow={following}
+          onUserPan={() => setFollowing(false)}
+          hideVehicleMarker={car3dActive}
+          onMapReady={(m) => {
+            mapRef.current = m;
+            setMapObj(m);
+          }}
+        />
+      ) : (
+        /* Map hidden: a clean dark backdrop so the dashboard runs map-free. */
+        <div className="absolute inset-0 bg-gradient-to-br from-zinc-950 via-black to-zinc-900" />
+      )}
 
       {/* 3D car model (nav + 3D on the vector map) */}
-      <CarOverlay3D
-        map={mapObj}
-        position={carPos}
-        heading={heading}
-        visible={car3dActive}
-      />
+      {showMap && (
+        <CarOverlay3D
+          map={mapObj}
+          position={carPos}
+          heading={heading}
+          visible={car3dActive}
+        />
+      )}
 
       {/* Route error toast */}
       {routeError && (
@@ -563,7 +582,9 @@ export default function App() {
           {/* Rarely-used controls tucked into a gear menu (OBD + 2D/3D) */}
           <SettingsMenu
             dimension={dimension}
+            mapOn={showMap}
             obdReady={obd.status.state === 'ready'}
+            onToggleMap={toggleMap}
             onToggleDimension={toggleDimension}
             onOpenObd={() => setObdOpen(true)}
             onCheckUpdate={ota.recheck}
@@ -580,14 +601,16 @@ export default function App() {
             }
           />
 
-          {/* My-location only (pinch to zoom) */}
-          <button
-            onClick={recenter}
-            className="pointer-events-auto absolute bottom-4 right-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/80 text-accent-soft shadow-panel backdrop-blur-md active:bg-zinc-800"
-            aria-label="ตำแหน่งของฉัน"
-          >
-            <LocateFixed className="h-6 w-6" />
-          </button>
+          {/* My-location only (pinch to zoom) — map mode only */}
+          {showMap && (
+            <button
+              onClick={recenter}
+              className="pointer-events-auto absolute bottom-4 right-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/80 text-accent-soft shadow-panel backdrop-blur-md active:bg-zinc-800"
+              aria-label="ตำแหน่งของฉัน"
+            >
+              <LocateFixed className="h-6 w-6" />
+            </button>
+          )}
         </>
       )}
     </div>

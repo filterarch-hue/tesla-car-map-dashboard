@@ -26,6 +26,16 @@
 
         </activity>
 
+        <!-- OTA: cold-restart into the new code right after an update installs,
+             on boxes where onResume / the file-watcher can't detect the swap. -->
+        <receiver
+            android:name=".MainActivity$UpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

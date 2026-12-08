@@ -6,6 +6,7 @@ import {
   RefreshCw,
   ShieldAlert,
   CheckCircle2,
+  RotateCw,
 } from 'lucide-react';
 import type { OtaApi } from '../hooks/useOta';
 import { formatBytes } from '../lib/ota';
@@ -20,7 +21,7 @@ interface UpdateBannerProps {
  * up-to-date result so the manual check has visible feedback.
  */
 export default function UpdateBanner({ ota }: UpdateBannerProps) {
-  const { phase, current, update, progress, error, announce, install, dismiss, recheck } =
+  const { phase, current, update, progress, error, announce, install, dismiss, recheck, restart } =
     ota;
 
   // Auto-hide the "up to date" confirmation after a few seconds.
@@ -113,9 +114,23 @@ export default function UpdateBanner({ ota }: UpdateBannerProps) {
           )}
 
           {phase === 'installing' && (
-            <div className="mt-1.5 text-xs text-zinc-400">
-              กดติดตั้งในหน้าที่เด้งขึ้น · แอปจะปิดเอง แล้วเปิดใหม่อีกครั้งเพื่อใช้เวอร์ชันใหม่
-            </div>
+            <>
+              <div className="mt-1.5 text-xs text-zinc-400">
+                กดติดตั้งในหน้าที่เด้งขึ้น · แอปจะเปิดใหม่เองเมื่อติดตั้งเสร็จ
+              </div>
+              <div className="mt-2 flex flex-col gap-1">
+                <button
+                  onClick={restart}
+                  className="flex min-h-touch items-center justify-center gap-2 rounded-xl border border-accent/50 bg-accent/20 px-3 text-sm font-semibold text-accent-soft active:bg-accent/30"
+                >
+                  <RotateCw className="h-4 w-4" />
+                  ติดตั้งเสร็จแล้ว — แตะรีสตาร์ท
+                </button>
+                <div className="text-center text-[11px] text-zinc-500">
+                  ถ้าแอปไม่เปิดใหม่เอง กดปุ่มนี้ (ไม่ต้อง force-stop)
+                </div>
+              </div>
+            </>
           )}
 
           {(phase === 'available' || phase === 'needsPermission' || phase === 'error') && (

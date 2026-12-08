@@ -5,6 +5,18 @@ import type { LatLng } from './maps';
 
 const PLACES_KEY = 'carmap.places';
 const DEST_KEY = 'carmap.activeDestination';
+const SHOWMAP_KEY = 'carmap.showMap';
+
+/** Whether the Google map view is shown. Defaults to false (hidden) — the map
+ *  isn't reliable on the head unit yet, so the dashboard runs map-free until the
+ *  user turns it back on from the gear menu. */
+export function loadShowMap(): boolean {
+  return localStorage.getItem(SHOWMAP_KEY) === '1';
+}
+
+export function saveShowMap(on: boolean): void {
+  localStorage.setItem(SHOWMAP_KEY, on ? '1' : '0');
+}
 
 export function loadPlaces(): Record<string, LatLng> {
   try {
