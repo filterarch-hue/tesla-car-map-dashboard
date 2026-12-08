@@ -67,6 +67,10 @@ export class ObdManager {
   private notifyUuid = '';
   private buffer = '';
   private pending: ((resp: string) => void) | null = null;
+  /** When set, incoming notify chunks are streamed here instead of the normal
+   *  `>`-terminated request/response path. Used by ATMA monitor-all sniffing,
+   *  which streams frames continuously and never emits a prompt until stopped. */
+  private sniffSink: ((chunk: string) => void) | null = null;
   /** Serializes commands: the ELM327 has one request slot, and the Mode 01
    *  gauge poll and the 29-bit battery reads both call send(). Without this they
    *  can clobber each other's `pending` and cross responses (card flickers to —). */
@@ -183,6 +187,12 @@ export class ObdManager {
   }
 
   private onData(text: string) {
+    // During an ATMA sniff, frames arrive without a `>` prompt — route the raw
+    // stream straight to the collector and skip request/response handling.
+    if (this.sniffSink) {
+      this.sniffSink(text);
+      return;
+    }
     this.buffer += text;
     if (this.buffer.includes('>')) {
       const resp = this.buffer.replace(/>/g, '').trim();
@@ -313,6 +323,55 @@ export class ObdManager {
       await delay(80);
     }
     this.log('คืนค่า ELM327 เป็นค่าเริ่มต้น (Mode 01)');
+  }
+
+  /** Write bytes to the ELM327 without waiting for a `>` reply (used by ATMA). */
+  private async writeRaw(s: string): Promise<void> {
+    if (!this.deviceId) return;
+    await BleClient.write(
+      this.deviceId,
+      this.serviceUuid,
+      this.writeUuid,
+      textToDataView(s)
+    ).catch(() => {});
+  }
+
+  /**
+   * Passively monitor the CAN bus for `durationMs` using ELM327 "monitor all"
+   * (ATMA) and return the raw captured text. Headers are turned on and CAN
+   * auto-formatting off so each line is `<CAN-ID> <data bytes…>`. Any byte sent
+   * stops the monitor, so we write a CR when the window elapses.
+   *
+   * The caller must `pausePolling()` first — ATMA owns the channel exclusively.
+   * Note: a cheap ELM327 clone can drop frames (BUFFER FULL) on a busy bus, and
+   * the OBD port may not bridge every internal bus; absent IDs don't prove the
+   * signal is unavailable, only that it isn't on the port's segment.
+   */
+  async monitorAll(durationMs = 5000): Promise<string> {
+    if (!this.deviceId) throw new Error('ยังไม่ได้เชื่อมต่อ');
+    // Prep: echo off, linefeeds + spaces on (readable), headers on (show IDs),
+    // auto-formatting off (raw frames), auto protocol.
+    for (const c of ['ATE0', 'ATL1', 'ATS1', 'ATH1', 'ATCAF0', 'ATSP0']) {
+      await this.send(c, 2000);
+      await delay(60);
+    }
+    let collected = '';
+    this.sniffSink = (chunk) => {
+      collected += chunk;
+    };
+    try {
+      this.log(`» ATMA (ดักฟัง ${durationMs / 1000}s)`);
+      await this.writeRaw('ATMA\r');
+      await delay(durationMs);
+      // Any character stops ATMA; send a CR and let the final prompt flush.
+      await this.writeRaw('\r');
+      await delay(400);
+    } finally {
+      this.sniffSink = null;
+      this.buffer = '';
+    }
+    this.log(`« ดักได้ ${collected.length} อักขระ`);
+    return collected;
   }
 
   private fail(where: string, e: unknown) {

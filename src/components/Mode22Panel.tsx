@@ -12,6 +12,7 @@ import {
   Terminal,
   UploadCloud,
   BatteryCharging,
+  Radio,
 } from 'lucide-react';
 import type { Mode22Api } from '../hooks/useMode22';
 import type { ObdApi } from '../hooks/useObd';
@@ -19,6 +20,7 @@ import { hexToAscii, rowsToCsv } from '../lib/mode22';
 import { uploadLog } from '../lib/logshare';
 import RawTerminalPanel from './RawTerminalPanel';
 import AccordReaderPanel from './AccordReaderPanel';
+import CanSniffPanel from './CanSniffPanel';
 
 interface Mode22PanelProps {
   m22: Mode22Api;
@@ -92,6 +94,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
   const connected = obd.isConnected();
   const [rawOpen, setRawOpen] = useState(false);
   const [accordOpen, setAccordOpen] = useState(false);
+  const [sniffOpen, setSniffOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
 
@@ -290,6 +293,15 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
             Accord Hybrid
           </button>
           <button
+            onClick={() => setSniffOpen(true)}
+            disabled={!connected || busy}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-fuchsia-500/40 bg-fuchsia-500/15 px-4 text-sm font-semibold text-fuchsia-300 active:bg-fuchsia-500/25 disabled:opacity-40"
+            title="ดักฟัง CAN broadcast (ATMA) เพื่อดูว่าพอร์ต OBD ปล่อย ID ไหนบ้าง"
+          >
+            <Radio className="h-4 w-4" />
+            ดักฟัง CAN
+          </button>
+          <button
             onClick={() => void findEcus()}
             disabled={!connected || busy}
             className="flex min-h-touch items-center gap-2 rounded-xl border border-accent/40 bg-accent/15 px-4 text-sm font-medium text-accent-soft active:bg-accent/25 disabled:opacity-40"
@@ -482,6 +494,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
 
       {rawOpen && <RawTerminalPanel obd={obd} onClose={() => setRawOpen(false)} />}
       {accordOpen && <AccordReaderPanel obd={obd} onClose={() => setAccordOpen(false)} />}
+      {sniffOpen && <CanSniffPanel obd={obd} onClose={() => setSniffOpen(false)} />}
     </div>
   );
 }
