@@ -342,17 +342,32 @@ export class ObdManager {
    * auto-formatting off so each line is `<CAN-ID> <data bytes…>`. Any byte sent
    * stops the monitor, so we write a CR when the window elapses.
    *
+   * `protocol` must be set explicitly: `'6'` = ISO 15765-4 11-bit 500k (where the
+   * powertrain/body broadcast frames live — RPM, wheel speeds, doors, ADAS) or
+   * `'7'` = 29-bit 500k (the HV-battery segment). ATMA on auto-protocol (SP0) has
+   * no bus to monitor until a request forces detection, so we force the protocol
+   * and send one `0100` to bring the link up first — the probe's reply is
+   * prepended to the result so we can tell whether the port answered at all.
+   *
    * The caller must `pausePolling()` first — ATMA owns the channel exclusively.
    * Note: a cheap ELM327 clone can drop frames (BUFFER FULL) on a busy bus, and
-   * the OBD port may not bridge every internal bus; absent IDs don't prove the
-   * signal is unavailable, only that it isn't on the port's segment.
+   * the OBD port's gateway may not bridge free-running traffic at all; absent IDs
+   * don't prove the signal is unavailable, only that it isn't on the port.
    */
-  async monitorAll(durationMs = 5000): Promise<string> {
+  async monitorAll(durationMs = 5000, protocol: '6' | '7' = '6'): Promise<string> {
     if (!this.deviceId) throw new Error('ยังไม่ได้เชื่อมต่อ');
-    // Prep: echo off, linefeeds + spaces on (readable), headers on (show IDs),
-    // auto-formatting off (raw frames), auto protocol.
-    for (const c of ['ATE0', 'ATL1', 'ATS1', 'ATH1', 'ATCAF0', 'ATSP0']) {
-      await this.send(c, 2000);
+    // Establish an explicit protocol and wake the bus before monitoring.
+    await this.send('ATD', 1500);
+    await delay(60);
+    await this.send('ATE0', 1500);
+    await delay(60);
+    await this.send(`ATSP${protocol}`, 1500);
+    await delay(60);
+    const probe = await this.send('0100', 3500);
+    await delay(60);
+    // Readable raw frames: linefeeds + spaces on, headers on, auto-format off.
+    for (const c of ['ATL1', 'ATS1', 'ATH1', 'ATCAF0']) {
+      await this.send(c, 1500);
       await delay(60);
     }
     let collected = '';
@@ -360,7 +375,7 @@ export class ObdManager {
       collected += chunk;
     };
     try {
-      this.log(`» ATMA (ดักฟัง ${durationMs / 1000}s)`);
+      this.log(`» ATMA (proto ${protocol}, ดักฟัง ${durationMs / 1000}s)`);
       await this.writeRaw('ATMA\r');
       await delay(durationMs);
       // Any character stops ATMA; send a CR and let the final prompt flush.
@@ -371,7 +386,9 @@ export class ObdManager {
       this.buffer = '';
     }
     this.log(`« ดักได้ ${collected.length} อักขระ`);
-    return collected;
+    const probeLine = probe.replace(/\s*\r?\n\s*/g, ' ').trim() || '(no reply)';
+    const proto = protocol === '6' ? 'ISO15765-11bit-500k' : 'ISO15765-29bit-500k';
+    return `; protocol=${proto}\n; probe 0100 -> ${probeLine}\n${collected}`;
   }
 
   private fail(where: string, e: unknown) {

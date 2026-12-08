@@ -10,6 +10,10 @@ interface CanSniffPanelProps {
 }
 
 const DURATIONS = [3, 5, 10] as const;
+const PROTOCOLS = [
+  { v: '6' as const, label: '11-bit' },
+  { v: '7' as const, label: '29-bit' },
+];
 
 /**
  * Passive CAN-bus sniffer: runs ELM327 "monitor all" (ATMA) for a few seconds
@@ -23,6 +27,7 @@ export default function CanSniffPanel({ obd, onClose }: CanSniffPanelProps) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [secs, setSecs] = useState<(typeof DURATIONS)[number]>(5);
+  const [proto, setProto] = useState<'6' | '7'>('6');
   const [uploading, setUploading] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const connected = obd.isConnected();
@@ -51,8 +56,8 @@ export default function CanSniffPanel({ obd, onClose }: CanSniffPanelProps) {
     setShareMsg(null);
     setIds([]);
     try {
-      setStatus(`ดักฟัง CAN ${secs} วินาที…`);
-      const raw = await obd.monitor(secs * 1000);
+      setStatus(`ดักฟัง CAN ${secs} วินาที (${proto === '6' ? '11-bit' : '29-bit'})…`);
+      const raw = await obd.monitor(secs * 1000, proto);
       rawRef.current = raw;
       const parsed = parseSniff(raw);
       setIds(parsed);
@@ -67,7 +72,7 @@ export default function CanSniffPanel({ obd, onClose }: CanSniffPanelProps) {
     } finally {
       setBusy(false);
     }
-  }, [busy, connected, obd, secs]);
+  }, [busy, connected, obd, secs, proto]);
 
   const share = useCallback(async () => {
     if (uploading) return;
@@ -75,7 +80,7 @@ export default function CanSniffPanel({ obd, onClose }: CanSniffPanelProps) {
     setShareMsg('กำลังอัปโหลด…');
     const text =
       '=== NaviDash CAN sniff (ATMA) ===\n' +
-      `time: ${new Date().toISOString()}\napp: v${__APP_VERSION__}\nwindow: ${secs}s\n\n` +
+      `time: ${new Date().toISOString()}\napp: v${__APP_VERSION__}\nwindow: ${secs}s · proto ${proto === '6' ? '11-bit' : '29-bit'}\n\n` +
       `PARSED IDs (${ids.length}):\n` +
       ids
         .map(
@@ -93,7 +98,7 @@ export default function CanSniffPanel({ obd, onClose }: CanSniffPanelProps) {
         : `✗ อัปโหลดไม่สำเร็จ: ${res.error ?? 'unknown'}`
     );
     setUploading(false);
-  }, [uploading, ids, secs]);
+  }, [uploading, ids, secs, proto]);
 
   return (
     <div className="pointer-events-auto absolute inset-0 z-[60] flex flex-col gap-3 overflow-y-auto bg-black/95 p-4 backdrop-blur-md">
@@ -127,6 +132,22 @@ export default function CanSniffPanel({ obd, onClose }: CanSniffPanelProps) {
               }`}
             >
               {d}s
+            </button>
+          ))}
+        </div>
+        <div className="flex overflow-hidden rounded-xl border border-zinc-700">
+          {PROTOCOLS.map((p) => (
+            <button
+              key={p.v}
+              onClick={() => setProto(p.v)}
+              disabled={busy}
+              className={`min-h-touch px-3 text-sm font-medium disabled:opacity-40 ${
+                proto === p.v
+                  ? 'bg-fuchsia-500/25 text-fuchsia-300'
+                  : 'bg-zinc-900 text-zinc-400 active:bg-zinc-800'
+              }`}
+            >
+              {p.label}
             </button>
           ))}
         </div>

@@ -35,8 +35,9 @@ export interface ObdApi {
   resumePolling: () => void;
   /** Send one raw ELM327 command (pause polling first). */
   raw: (cmd: string, timeout?: number) => Promise<string>;
-  /** Passively sniff the CAN bus (ATMA) for `durationMs`; returns raw text. */
-  monitor: (durationMs?: number) => Promise<string>;
+  /** Passively sniff the CAN bus (ATMA) for `durationMs` on the given protocol
+   *  ('6' = 11-bit 500k, '7' = 29-bit 500k); returns raw text. */
+  monitor: (durationMs?: number, protocol?: '6' | '7') => Promise<string>;
   /** Reset ELM327 back to Mode 01 defaults. */
   restoreDefaults: () => Promise<void>;
 }
@@ -75,8 +76,8 @@ export function useObd(): ObdApi {
     []
   );
   const monitor = useCallback(
-    (durationMs?: number) =>
-      mgrRef.current?.monitorAll(durationMs) ?? Promise.resolve(''),
+    (durationMs?: number, protocol?: '6' | '7') =>
+      mgrRef.current?.monitorAll(durationMs, protocol) ?? Promise.resolve(''),
     []
   );
   const restoreDefaults = useCallback(
