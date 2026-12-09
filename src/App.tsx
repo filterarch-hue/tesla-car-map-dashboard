@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Home, Briefcase, Fuel, UtensilsCrossed, LocateFixed } from 'lucide-react';
+import { Home, Briefcase, Fuel, UtensilsCrossed, LocateFixed, X } from 'lucide-react';
 import MapContainer from './components/MapContainer';
 import RightSidebar from './components/RightSidebar';
 import SpeedometerOverlay from './components/SpeedometerOverlay';
@@ -106,6 +106,7 @@ export default function App() {
   const ota = useOta();
   const [obdOpen, setObdOpen] = useState(false);
   const [mode22Open, setMode22Open] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
 
   const closeMode22 = useCallback(async () => {
     await mode22.stop();
@@ -350,7 +351,8 @@ export default function App() {
   useEffect(() => {
     window.onCarKey = (action) => {
       if (action === 'back') {
-        if (mode22Open) void closeMode22();
+        if (healthOpen) setHealthOpen(false);
+        else if (mode22Open) void closeMode22();
         else if (obdOpen) setObdOpen(false);
         else if (searchOpen) setSearchOpen(false);
         else if (mode === 'navigation') cancelRoute();
@@ -359,7 +361,7 @@ export default function App() {
     return () => {
       delete window.onCarKey;
     };
-  }, [searchOpen, obdOpen, mode22Open, closeMode22, mode, cancelRoute]);
+  }, [searchOpen, obdOpen, mode22Open, healthOpen, closeMode22, mode, cancelRoute]);
 
   // Lock to landscape on the head unit (best-effort; native enforces it too).
   useEffect(() => {
@@ -587,6 +589,7 @@ export default function App() {
             onToggleMap={toggleMap}
             onToggleDimension={toggleDimension}
             onOpenObd={() => setObdOpen(true)}
+            onOpenHealth={() => setHealthOpen(true)}
             onCheckUpdate={ota.recheck}
             updateAvailable={ota.phase === 'available'}
             appVersion={ota.current || __APP_VERSION__}
@@ -612,6 +615,26 @@ export default function App() {
             </button>
           )}
         </>
+      )}
+
+      {/* สุขภาพรถ — full-screen health dashboard (self-contained prototype in
+          public/health; pre-rendered + Veo video, no WebGL on the head unit). */}
+      {healthOpen && (
+        <div className="absolute inset-0 z-50 bg-black">
+          <iframe
+            src="health/index.html"
+            title="สุขภาพรถ"
+            className="h-full w-full border-0"
+            allow="autoplay"
+          />
+          <button
+            onClick={() => setHealthOpen(false)}
+            className="pointer-events-auto absolute left-4 top-4 z-10 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-black/55 text-white shadow-panel backdrop-blur-md active:bg-white/10"
+            aria-label="ปิด"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Settings, Bluetooth, Box, Square, RefreshCw, Map, MapPinned } from 'lucide-react';
+import { Settings, Bluetooth, Box, Square, RefreshCw, Map, MapPinned, HeartPulse } from 'lucide-react';
 import type { MapDimension } from '../types';
 
 interface SettingsMenuProps {
@@ -9,6 +9,7 @@ interface SettingsMenuProps {
   onToggleMap: () => void;
   onToggleDimension: () => void;
   onOpenObd: () => void;
+  onOpenHealth: () => void;
   onCheckUpdate: () => void;
   updateAvailable: boolean;
   appVersion: string;
@@ -23,6 +24,7 @@ export default function SettingsMenu({
   onToggleMap,
   onToggleDimension,
   onOpenObd,
+  onOpenHealth,
   onCheckUpdate,
   updateAvailable,
   appVersion,
@@ -45,6 +47,17 @@ export default function SettingsMenu({
 
       {open && (
         <div className="flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-2 shadow-panel backdrop-blur-md">
+          <button
+            onClick={() => {
+              setOpen(false);
+              onOpenHealth();
+            }}
+            className="flex min-h-touch items-center gap-3 rounded-xl px-3 active:bg-zinc-800"
+          >
+            <HeartPulse className="h-5 w-5 text-emerald-400" />
+            <span className="text-sm font-medium text-zinc-100">สุขภาพรถ</span>
+          </button>
+
           <button
             onClick={onToggleMap}
             className="flex min-h-touch items-center gap-3 rounded-xl px-3 text-zinc-100 active:bg-zinc-800"
