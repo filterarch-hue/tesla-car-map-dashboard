@@ -5,6 +5,15 @@ import { STD_PIDS, readStdBytes, scanSupported, stdInit } from '../lib/stdPids';
 
 /** The 202A command carries SOC, pack V, current, cell SOC + temps in one read. */
 const BATTERY_CMD = ACCORD_HYBRID_COMMANDS.find((c) => c.pid === '202A')!;
+/** DID 2012 (ECU 18DBEFF1) carries USABLE_CAP; capacity drifts slowly, so read it rarely. */
+const CAPACITY_CMD = ACCORD_HYBRID_COMMANDS.find((c) => c.pid === '2012')!;
+const CAPACITY_EVERY_MS = 60000;
+
+/** 0 and all-ones replies are "not ready" sentinels (seen with the engine off). */
+function capOrNull(v: number | null, max: number): number | null {
+  if (v === null || !Number.isFinite(v) || v <= 0 || v >= max) return null;
+  return v;
+}
 
 /** Standard Mode 01 PIDs that feed the health screen. */
 const HEALTH_PIDS = ['01', '05', '5C', '06', '07', '2F', '5E', '42', '5B', '0C'] as const;
@@ -41,11 +50,17 @@ export interface HealthSnapshot {
   cellMinSoc: number | null;
   cabinC: number | null;
   outsideC: number | null;
+  /** HVB_CAP from 202A (Ah). Not yet calibrated against a known pack rating. */
+  hvCapAh: number | null;
+  /** USABLE_CAP from 2012 (%). Meaning not yet confirmed on this car. */
+  usableCapPct: number | null;
   /** epoch ms of the last read that returned anything */
   at: number;
   /** epoch ms of the last good standard-PID read / 202A read */
   stdAt: number | null;
   hvAt: number | null;
+  /** epoch ms of the last good capacity value (HVB_CAP or USABLE_CAP) */
+  capAt: number | null;
 }
 
 export interface HealthMonitor {
@@ -54,7 +69,7 @@ export interface HealthMonitor {
   error: string | null;
 }
 
-type Partial0 = Partial<Omit<HealthSnapshot, 'at' | 'stdAt' | 'hvAt'>>;
+type Partial0 = Partial<Omit<HealthSnapshot, 'at' | 'stdAt' | 'hvAt' | 'capAt'>>;
 
 function decodeStd(pid: string, resp: string): number | null {
   const def = STD_PIDS.find((p) => p.pid === pid);
@@ -83,6 +98,8 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
   const runningRef = useRef(false);
   /** PIDs the car reports as supported (null = not scanned yet / scan failed). */
   const supportedRef = useRef<Set<string> | null>(null);
+  /** epoch ms of the last 2012 capacity read attempt. */
+  const lastCapReadRef = useRef(0);
 
   // A different dongle (or car) may support a different PID set.
   const deviceId = obd.status.deviceId;
@@ -103,6 +120,7 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
       const fresh: Partial0 = {};
       let gotStd = false;
       let gotHv = false;
+      let gotCap = false;
       try {
         o.pausePolling();
 
@@ -162,9 +180,25 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
               gotHv = true;
             }
           }
+          const cap = capOrNull(get('HVB_CAP'), 655);
+          if (cap !== null) {
+            fresh.hvCapAh = cap;
+            gotCap = true;
+          }
         }
 
-        if (!cancelled && (gotStd || gotHv)) {
+        // --- usable capacity (DID 2012), about once a minute ---
+        if (!cancelled && o.isConnected() && Date.now() - lastCapReadRef.current >= CAPACITY_EVERY_MS) {
+          lastCapReadRef.current = Date.now();
+          const { decoded } = await ahRead(o, CAPACITY_CMD);
+          const u = capOrNull(decoded.find((d) => d.id === 'USABLE_CAP')?.value ?? null, 255);
+          if (u !== null) {
+            fresh.usableCapPct = u;
+            gotCap = true;
+          }
+        }
+
+        if (!cancelled && (gotStd || gotHv || gotCap)) {
           const now = Date.now();
           setSnapshot((prev) => {
             const pick = <K extends keyof Partial0>(k: K) =>
@@ -188,9 +222,12 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
               cellMinSoc: pick('cellMinSoc'),
               cabinC: pick('cabinC'),
               outsideC: pick('outsideC'),
+              hvCapAh: pick('hvCapAh'),
+              usableCapPct: pick('usableCapPct'),
               at: now,
               stdAt: gotStd ? now : prev?.stdAt ?? null,
               hvAt: gotHv ? now : prev?.hvAt ?? null,
+              capAt: gotCap ? now : prev?.capAt ?? null,
             };
           });
           setError(null);

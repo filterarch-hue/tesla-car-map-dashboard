@@ -390,12 +390,12 @@ public class MainActivity extends BridgeActivity {
   }
 
   private void doUpload(String text, String filename) {
-    // termbin first: plain TCP (port 9999), NO TLS, so it dodges the box's
-    // missing-CA trust errors entirely. Fall back to paste.rs, then dpaste.
+    // paste.rs first, then dpaste. termbin is last resort only: since Dec 2026
+    // it still hands out links but its pastes cannot be read back.
     StringBuilder err = new StringBuilder();
-    String url = tryTermbin(text, err);
-    if (url == null) url = tryPasteRs(text, err);
+    String url = tryPasteRs(text, err);
     if (url == null) url = tryDpaste(text, err);
+    if (url == null) url = tryTermbin(text, err);
     if (url != null) {
       postLogResult(url);
     } else {
