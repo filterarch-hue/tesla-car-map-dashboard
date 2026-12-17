@@ -23,6 +23,7 @@ import RawTerminalPanel from './RawTerminalPanel';
 import AccordReaderPanel from './AccordReaderPanel';
 import CanSniffPanel from './CanSniffPanel';
 import StdPidPanel from './StdPidPanel';
+import FullScanPanel from './FullScanPanel';
 
 interface Mode22PanelProps {
   m22: Mode22Api;
@@ -98,6 +99,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
   const [accordOpen, setAccordOpen] = useState(false);
   const [sniffOpen, setSniffOpen] = useState(false);
   const [stdOpen, setStdOpen] = useState(false);
+  const [fullOpen, setFullOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
 
@@ -285,6 +287,15 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
           >
             <Terminal className="h-4 w-4" />
             Terminal
+          </button>
+          <button
+            onClick={() => setFullOpen(true)}
+            disabled={!connected || busy}
+            className="flex min-h-touch items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 text-sm font-semibold text-amber-300 active:bg-amber-500/25 disabled:opacity-40"
+            title="กดครั้งเดียว: แบต + เซลล์ 72, PID มาตรฐาน, ดักฟัง CAN รวมเป็นล็อกเดียว"
+          >
+            <ScanLine className="h-4 w-4" />
+            สแกนทั้งหมด
           </button>
           <button
             onClick={() => setAccordOpen(true)}
@@ -508,6 +519,7 @@ export default function Mode22Panel({ m22, obd, onClose }: Mode22PanelProps) {
       {accordOpen && <AccordReaderPanel obd={obd} onClose={() => setAccordOpen(false)} />}
       {sniffOpen && <CanSniffPanel obd={obd} onClose={() => setSniffOpen(false)} />}
       {stdOpen && <StdPidPanel obd={obd} onClose={() => setStdOpen(false)} />}
+      {fullOpen && <FullScanPanel obd={obd} onClose={() => setFullOpen(false)} />}
     </div>
   );
 }
