@@ -245,6 +245,26 @@ export const STD_PIDS: StdPid[] = [
   { pid: '5D', id: 'injTiming', name: 'จังหวะฉีดน้ำมัน', unit: '°', decode: (b) => (u16(b) === null ? null : +(u16(b)! / 128 - 210).toFixed(2)) },
   { pid: '5E', id: 'fuelRate', name: 'อัตราสิ้นเปลืองน้ำมัน', unit: 'L/h', decode: (b) => (u16(b) === null ? null : +(u16(b)! / 20).toFixed(2)) },
   { pid: '5F', id: 'emisReq', name: 'มาตรฐานไอเสียที่รถออกแบบ', unit: '', decode: u8, text: (b) => (u8(b) === null ? null : '0x' + hex(b.slice(0, 1))) },
+  {
+    pid: '66', id: 'mafAB', name: 'MAF เซ็นเซอร์ A / B', unit: 'g/s',
+    decode: (b) => (b.length < 3 ? null : +((b[1] * 256 + b[2]) / 32).toFixed(2)),
+    text: (b) => (b.length < 3 ? null : `A ${((b[1] * 256 + b[2]) / 32).toFixed(2)}` + (b.length >= 5 && b[0] & 2 ? ` · B ${((b[3] * 256 + b[4]) / 32).toFixed(2)}` : '') + ' g/s'),
+  },
+  {
+    pid: '67', id: 'ectAB', name: 'อุณหภูมิน้ำหล่อเย็น เซ็นเซอร์ 1 / 2', unit: '°C',
+    decode: (b) => (b.length < 2 ? null : b[1] - 40),
+    text: (b) => (b.length < 2 ? null : `${b[1] - 40}` + (b.length >= 3 && b[0] & 2 ? ` / ${b[2] - 40}` : '') + ' °C'),
+  },
+  {
+    pid: '68', id: 'iatAB', name: 'อุณหภูมิอากาศเข้า เซ็นเซอร์ 1 / 2', unit: '°C',
+    decode: (b) => (b.length < 2 ? null : b[1] - 40),
+    text: (b) => (b.length < 2 ? null : `${b[1] - 40}` + (b.length >= 3 && b[0] & 2 ? ` / ${b[2] - 40}` : '') + ' °C'),
+  },
+  {
+    pid: '6C', id: 'thrActAB', name: 'มอเตอร์ลิ้นปีกผีเสื้อ (สั่ง) A / B', unit: '%',
+    decode: (b) => (b.length < 2 ? null : +((b[1] * 100) / 255).toFixed(1)),
+    text: (b) => (b.length < 2 ? null : `${((b[1] * 100) / 255).toFixed(1)}` + (b.length >= 3 && b[0] & 2 ? ` / ${((b[2] * 100) / 255).toFixed(1)}` : '') + ' %'),
+  },
   { pid: '61', id: 'torqueDemand', name: 'แรงบิดที่คนขับต้องการ', unit: '%', decode: (b) => (u8(b) === null ? null : u8(b)! - 125) },
   { pid: '62', id: 'torqueActual', name: 'แรงบิดจริงของเครื่อง', unit: '%', decode: (b) => (u8(b) === null ? null : u8(b)! - 125) },
   { pid: '63', id: 'torqueRef', name: 'แรงบิดอ้างอิงของเครื่อง', unit: 'Nm', decode: u16 },

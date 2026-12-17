@@ -59,8 +59,8 @@ export async function runFullScan(
       out.push('  cells: ' + decoded.map((c) => (c.value === null ? '-' : c.value.toFixed(0))).join(','));
       if (vals.length) {
         const lo = Math.min(...vals), hi = Math.max(...vals);
-        out.push(`  cells summary: ${vals.length}/72 · min ${lo} · max ${hi} · spread ${hi - lo} mV`);
-        summary.push(`เซลล์ ${vals.length}/72 ก้อน ต่างกัน ${hi - lo} mV`);
+        out.push(`  cells summary: ${vals.length}/72 · min ${lo} · max ${hi} · spread ${(hi - lo).toFixed(1)} mV`);
+        summary.push(`เซลล์ ${vals.length}/72 ก้อน ต่างกัน ${(hi - lo).toFixed(1)} mV`);
       } else summary.push('เซลล์: ไม่มีข้อมูล');
     }
     summary.unshift(`แบตไฮบริด: อ่านได้ ${ok} ค่า`);

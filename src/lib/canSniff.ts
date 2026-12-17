@@ -77,7 +77,9 @@ export function parseSniff(raw: string): SniffedId[] {
   const map = new Map<string, { count: number; sample: string }>();
   for (const line of raw.split(/[\r\n]+/)) {
     const t = line.trim();
-    if (!t || STATUS_LINE.test(t)) continue;
+    if (!t || STATUS_LINE.test(t) || t.startsWith(';')) continue;
+    // Mode 01 replies to the app's own probe (41 xx …) are not bus traffic.
+    if (/^41\s+[0-9A-F]{2}\s/i.test(t)) continue;
     const toks = t.split(/\s+/).filter(Boolean);
     if (toks.length < 2) continue;
     const id = toks[0].toUpperCase();
