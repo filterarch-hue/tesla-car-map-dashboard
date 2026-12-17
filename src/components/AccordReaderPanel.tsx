@@ -108,7 +108,13 @@ export default function AccordReaderPanel({ obd, onClose }: AccordReaderPanelPro
       const vals = decoded.map((d) => d.value).filter((v): v is number => v !== null);
       setStatus(
         vals.length
-          ? `เซลล์ที่อ่านได้ ${vals.length}/72 · min ${Math.min(...vals).toFixed(0)} / max ${Math.max(...vals).toFixed(0)} mV`
+          ? (() => {
+              const lo = Math.min(...vals), hi = Math.max(...vals), d = hi - lo;
+              // Rough pack-health hint from the cell spread (community rule of thumb:
+              // under 20 mV healthy, over 100 mV a weak module). Not a measured SOH.
+              const hint = d < 20 ? 'สมดุลดีมาก' : d < 50 ? 'ปกติ' : d < 100 ? 'เริ่มไม่สมดุล' : 'มีเซลล์อ่อน ควรตรวจ';
+              return `เซลล์ที่อ่านได้ ${vals.length}/72 · min ${lo.toFixed(0)} / max ${hi.toFixed(0)} mV · ต่างกัน ${d.toFixed(0)} mV (${hint}, ประเมินคร่าวๆ)`;
+            })()
           : 'ไม่มีข้อมูลเซลล์'
       );
     } catch (e) {

@@ -115,6 +115,22 @@ export const ACCORD_HYBRID_COMMANDS: AhCommand[] = [
       { id: 'CELL_MAX_SOC2', name: 'เซลล์ SOC สูงสุด', bix: 208, len: 16, div: 100, sign: true, unit: 'percent' },
     ],
   },
+  {
+    // Experimental: TPMS unit 0x26, DID 6001. Mapped in OBDb for the Honda CR-V
+    // (not the Accord). Cars with indirect TPMS have no such unit and stay silent.
+    group: 'ลมยาง (ทดลอง)',
+    reqHeader: '18DA26F1',
+    respFilter: '18DAF126',
+    pid: '6001',
+    signals: [
+      { id: 'TP_FL', name: 'ลมยางหน้าซ้าย', bix: 80, len: 16, unit: 'kilopascal' },
+      { id: 'TP_FR', name: 'ลมยางหน้าขวา', bix: 64, len: 16, unit: 'kilopascal' },
+      { id: 'TP_RL', name: 'ลมยางหลังซ้าย', bix: 112, len: 16, unit: 'kilopascal' },
+      { id: 'TP_RR', name: 'ลมยางหลังขวา', bix: 96, len: 16, unit: 'kilopascal' },
+      { id: 'TT_FL', name: 'อุณหภูมิยางหน้าซ้าย', bix: 200, len: 8, sign: true, unit: 'celsius' },
+      { id: 'TT_FR', name: 'อุณหภูมิยางหน้าขวา', bix: 192, len: 8, sign: true, unit: 'celsius' },
+    ],
+  },
 ];
 
 /** Separate heavy read: all 72 cell voltages (one big multi-frame response). */
@@ -229,6 +245,8 @@ export function unitLabel(unit: string): string {
       return 'mV';
     case 'ampereHours':
       return 'Ah';
+    case 'kilopascal':
+      return 'kPa';
     case 'offon':
       return '';
     default:
