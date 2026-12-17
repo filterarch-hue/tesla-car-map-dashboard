@@ -70,9 +70,12 @@ export function useOta(): OtaApi {
     }
   }, []);
 
-  // Check once on mount.
+  // Check on mount, then every 6 h (the head unit boots straight into the app
+  // and can stay up for days, so a launch-only check misses new releases).
   useEffect(() => {
     void check();
+    const id = window.setInterval(() => void check(), 6 * 60 * 60 * 1000);
+    return () => window.clearInterval(id);
   }, [check]);
 
   // Wire native → web progress/install callbacks.

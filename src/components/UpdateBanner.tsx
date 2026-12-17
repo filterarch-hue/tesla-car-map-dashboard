@@ -55,7 +55,7 @@ export default function UpdateBanner({ ota }: UpdateBannerProps) {
     );
 
   return (
-    <div className="pointer-events-auto absolute left-1/2 top-4 z-40 w-[min(92vw,480px)] -translate-x-1/2 rounded-2xl border border-accent/40 bg-zinc-900/95 p-3 shadow-panel backdrop-blur-md">
+    <div className="pointer-events-auto absolute left-1/2 top-4 z-[60] w-[min(92vw,480px)] -translate-x-1/2 rounded-2xl border border-accent/40 bg-zinc-900/95 p-3 shadow-panel backdrop-blur-md">
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent-soft">
           {icon}
