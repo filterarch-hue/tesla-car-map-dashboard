@@ -147,7 +147,7 @@ export const STD_PIDS: StdPid[] = [
       return a === null ? null : FUEL_TYPE[a] ?? `0x${a.toString(16).toUpperCase()}`;
     },
   },
-  { pid: '5B', id: 'hvLife', name: 'อายุแบตไฮบริดคงเหลือ', unit: '%', decode: pct255 },
+  { pid: '5B', id: 'hvLife', name: 'SOC แบตไฮบริด (PID 5B)', unit: '%', decode: pct255 },
   { pid: '5C', id: 'oilTemp', name: 'อุณหภูมิน้ำมันเครื่อง', unit: '°C', decode: (b) => (u8(b) === null ? null : u8(b)! - 40) },
   { pid: '5E', id: 'fuelRate', name: 'อัตราสิ้นเปลืองน้ำมัน', unit: 'L/h', decode: (b) => (u16(b) === null ? null : +(u16(b)! / 20).toFixed(2)) },
 ];

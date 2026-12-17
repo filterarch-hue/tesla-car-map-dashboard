@@ -20,7 +20,7 @@ html,body{height:100%;overflow:hidden}
   background:rgba(22,24,28,.55);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);color:#c9cdd2;font-size:12px;
   padding:7px 15px;border-radius:40px;pointer-events:none;transition:opacity .4s;letter-spacing:.3px}
 .spin b{font-weight:500;letter-spacing:2px;color:#9a9fa6;font-size:11px}
-.screen.focus .spin{opacity:0}
+.screen.focus .spin,.screen.spun .spin{opacity:0}
 /* ---- HUD marker ---- */
 .hud{position:absolute;z-index:22;pointer-events:none;opacity:0;transform:translate(-50%,-50%) scale(.7);
   transition:opacity .45s ease,transform .5s cubic-bezier(.22,.61,.36,1)}
@@ -62,10 +62,11 @@ html,body{height:100%;overflow:hidden}
 .hs .lbl::before{content:'';width:8px;height:8px;border-radius:50%;background:#43d17f;box-shadow:0 0 8px #43d17f;flex:none}
 .hs.alt .lbl{left:auto;right:54px}
 /* ---- detail card ---- */
-.card{position:absolute;top:50%;right:28px;transform:translate(120%,-50%);width:360px;max-height:80vh;overflow:auto;z-index:28;
+/* card lives between the top bar and the dock so it never runs under the buttons */
+.card{position:absolute;top:96px;right:28px;transform:translateX(120%);width:360px;max-height:calc(100% - 196px);overflow:auto;z-index:28;
   background:rgba(22,24,28,.72);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid rgba(255,255,255,.12);
   border-radius:24px;box-shadow:0 24px 70px rgba(0,0,0,.5);padding:26px 26px 22px;transition:transform .6s cubic-bezier(.22,.61,.36,1),opacity .5s;opacity:0}
-.card.show{transform:translate(0,-50%);opacity:1}
+.card.show{transform:translateX(0);opacity:1}
 .card h3{font-size:21px;color:#f4f5f7;font-weight:600;display:flex;align-items:center;gap:10px}
 .card .subh{font-size:13px;color:#9a9fa6;margin-top:3px;margin-bottom:18px}
 .row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}
@@ -116,6 +117,11 @@ html,body{height:100%;overflow:hidden}
 .ltlayer{position:absolute;inset:0;z-index:5;opacity:0;pointer-events:none;transition:opacity .5s ease;background:#0e0e10}
 .ltlayer.show{opacity:1}
 .ltlayer video{width:100%;height:100%;object-fit:cover}
+/* head-unit screens: smaller pins so labels don't pile up */
+@media (max-width:1500px){.hs .ring{width:30px;height:30px}.hs .ring i{width:7px;height:7px}.hs .lead{left:30px;width:10px}.hs.alt .lead{right:30px}
+  .hs .lbl{left:40px;font-size:13px;padding:6px 11px}.hs.alt .lbl{right:40px}.hud .tag{font-size:14px;padding:7px 12px}
+  .card{width:330px;padding:20px 20px 16px}.row{padding:9px 0}
+  .hud .tgt{width:40px;height:40px}.hud .lead{left:40px;width:12px}.hud.alt .lead{right:40px}.hud .tag{left:52px}.hud.alt .tag{right:52px}}
 </style></head>
 <body>
 <div class="screen" id="screen">
@@ -242,9 +248,9 @@ function renderChip(){
 // ---- hero hotspots ----
 function setHs(id,lvl,text){ const el=$(id); if(!el)return; el.classList.remove('ok','warn','bad','na'); el.classList.add(lvl); el.querySelector('.lbl').textContent=text; }
 function renderHotspots(){
-  const c=g('coolantC'); setHs('hs-engine',worst(L.coolant(c),L.mil()),'เครื่องยนต์ · '+(has(c)?f(c)+'°C':'—'));
-  const s=g('soc'); setHs('hs-hybrid',L.soc(s),'แบตไฮบริด · '+(has(s)?f(s)+'%':'—'));
-  const fu=g('fuelPct'); setHs('hs-fuel',L.fuel(fu),'น้ำมัน · '+(has(fu)?f(fu)+'%':'—'));
+  const c=g('coolantC'); setHs('hs-engine',worst(L.coolant(c),L.mil()),'เครื่อง '+(has(c)?f(c)+'°':'—'));
+  const s=g('soc'); setHs('hs-hybrid',L.soc(s),'แบต '+(has(s)?f(s)+'%':'—'));
+  const fu=g('fuelPct'); setHs('hs-fuel',L.fuel(fu),'น้ำมัน '+(has(fu)?f(fu)+'%':'—'));
 }
 
 // ---- HUD tag + cards ----
@@ -287,11 +293,12 @@ function cardOf(m){
     const cur=!has(i)?'<span class="v na">—</span>':'<span class="v">'+(i>0?'+':'')+(+i).toFixed(1)+U('A · '+(i>0.5?'ชาร์จ':'จ่าย'))+'</span>';
     return '<h3>🔋 แบตเตอรี่ไฮบริด</h3><div class="subh">Li-ion · ค่าจากกล่องแบต '+age('hvAt')+'</div>'
       +row('ประจุตอนนี้ (SOC)',val(s,0,'%',L.soc(s)))+bar(pct(s,0,100),GR[L.soc(s)])
-      +row('อายุแบตคงเหลือ',val(g('hvLifePct'),0,'%'))
       +row('เซลล์สูงสุด / ต่ำสุด','<span class="v">'+f(mx,1)+' / '+f(mn,1)+U('%')+'</span>')
       +row('ความต่างเซลล์',has(spread)?'<span class="v">Δ '+spread.toFixed(1)+U('%')+'</span>':'<span class="v na">—</span>')
       +row('แรงดันแพ็ก',val(g('packV'),1,'V'))
-      +row('กระแส',cur,1);
+      +row('กระแส',cur,1)
+      // PID 5B on this car tracks SOC (46% vs SOC 45% in the car), so it is not battery health.
+      +'<div class="note">อายุแบต (SOH) รถรุ่นนี้ไม่ส่งผ่าน OBD · ใช้ "ความต่างเซลล์" ดูความสมดุลของแบตแทน ยิ่งน้อยยิ่งดี</div>';
   }
   case 'batt12': {
     const v=g('ecuV'), l=L.v12(v);
@@ -395,7 +402,7 @@ let dragging=false,lx=0,acc=0,moved=0;
 function dn(e){ dragging=true; moved=0; lx=e.clientX; clearInterval(spinT); }
 function mv(e){ if(!dragging)return; const dx=e.clientX-lx; acc+=dx; moved+=Math.abs(dx); lx=e.clientX;
   const step=window.innerWidth/NF/1.1; while(acc>step){setFrame(frame-1);acc-=step;} while(acc<-step){setFrame(frame+1);acc+=step;} }
-function up(){ dragging=false; acc=0; }
+function up(){ if(dragging&&moved>8) screen.classList.add('spun'); dragging=false; acc=0; }
 function hsClick(m){ if(moved>8)return; setMode(m); }   // a drag that ends on a hotspot is not a tap
 stage.addEventListener('pointerdown',dn); window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',up);
 window.addEventListener('resize',layoutFrame); layoutFrame(); setFrame(0);
