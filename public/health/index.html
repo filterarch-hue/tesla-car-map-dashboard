@@ -133,6 +133,24 @@ html,body{height:100%;overflow:hidden}
 .hs .ring i{width:7px!important;height:7px!important;background:#43d17f}
 .hs.warn .ring i{background:#f0a94b}.hs.bad .ring i{background:#ff6b6b}.hs.na .ring i{background:#80858c}
 @keyframes pulse{0%{box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 0 0 rgba(255,255,255,.45)}70%{box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 0 12px rgba(255,255,255,0)}100%{box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 0 0 rgba(255,255,255,0)}}
+/* v1.27: hybrid battery overlay drawn on the X-ray pack (replaces the card for this system) */
+.hvov{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .5s ease;z-index:21}
+.hvov.show{opacity:1}
+.hvov svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.hvov #hvpack{stroke:#6fe6ff;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-dasharray:1200;stroke-dashoffset:1200;filter:drop-shadow(0 0 6px rgba(111,230,255,.9))}
+.hvov.show #hvpack{animation:hvdraw 1.1s ease-out forwards,hvglow 2.4s ease-in-out 1.1s infinite}
+@keyframes hvdraw{to{stroke-dashoffset:0}}
+@keyframes hvglow{50%{stroke-opacity:.55}}
+.hvov .ld{stroke:rgba(255,255,255,.75);stroke-width:1.2;vector-effect:non-scaling-stroke;fill:none}
+.hvov .ldot{fill:#fff}
+.hvl{position:absolute;color:#fff;white-space:nowrap;text-shadow:0 2px 10px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.9);line-height:1.15}
+.hvl .k{font-size:12px;color:rgba(255,255,255,.72);letter-spacing:.02em}
+.hvl .v{font-size:20px;font-weight:600}.hvl .v .u{font-size:12px;font-weight:400;opacity:.7;margin-left:2px}
+.hvl.big .v{font-size:44px;font-weight:300;letter-spacing:-.02em}.hvl.big .v .u{font-size:18px}
+.hvl .v.ok{color:#7ff0a8}.hvl .v.warn{color:#f6b860}.hvl .v.bad{color:#ff8a8a}.hvl .v.na{color:#a7abb1}
+.hvl .s{font-size:11px;color:rgba(255,255,255,.6);margin-top:2px}
+#hvSoc{left:36.5%;top:31%}#hvCell{left:16%;top:62%}#hvPwr{left:47%;top:65%;}
+@media (max-width:1500px){.hvl.big .v{font-size:36px}.hvl .v{font-size:17px}}
 </style></head>
 <body>
 <div class="screen" id="screen">
@@ -141,6 +159,18 @@ html,body{height:100%;overflow:hidden}
     <img class="car" id="carimg" src="v360/f00.jpg" alt="" draggable="false">
     <!-- hybrid X-ray (Gemini clip, first frame = 360 frame 44, holds on the energy-flow view) -->
     <div class="xray" id="xray"><video id="xrayvid" src="xray.mp4" muted playsinline preload="auto"></video></div>
+    <div class="hvov" id="hvov">
+      <svg viewBox="0 0 1280 720" preserveAspectRatio="none">
+        <defs><linearGradient id="hvfill" gradientUnits="userSpaceOnUse" x1="418" y1="0" x2="600" y2="0">
+          <stop id="hvs1" offset="0" stop-color="#43d17f" stop-opacity=".55"/><stop id="hvs2" offset="0" stop-color="#43d17f" stop-opacity=".55"/>
+          <stop id="hvs3" offset="0" stop-color="#ffffff" stop-opacity=".06"/><stop offset="1" stop-color="#ffffff" stop-opacity=".06"/></linearGradient></defs>
+        <polygon id="hvpack" points="418,392 470,368 595,362 600,385 530,395 528,440 428,430" fill="url(#hvfill)"/>
+        <path class="ld" d="M492,372 L492,300"/><circle class="ldot" cx="492" cy="372" r="3"/>
+        <path class="ld" d="M432,428 L330,470 L230,470"/><circle class="ldot" cx="432" cy="428" r="3"/>
+        <path class="ld" d="M528,438 L600,470"/><circle class="ldot" cx="528" cy="438" r="3"/>
+      </svg>
+      <div class="hvl big" id="hvSoc"></div><div class="hvl" id="hvCell"></div><div class="hvl" id="hvPwr"></div>
+    </div>
     <!-- hotspots ride on the turntable: positions are % of the image, updated per frame -->
     <div class="hs alt na" id="hs-engine" data-a="engine" onclick="hsClick('engine')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">เครื่องยนต์ · —</div></div>
     <div class="hs na" id="hs-hybrid" data-a="hybrid" onclick="hsClick('hybrid')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">แบตไฮบริด · —</div></div>
@@ -339,14 +369,29 @@ function cardOf(m){
   return null;
 }
 
+const HVC={ok:'#43d17f',warn:'#f0a94b',bad:'#ff6b6b',na:'#80858c'};
+function renderHv(){
+  const ov=$('hvov'); if(!ov)return;
+  const on=cur==='hybrid'&&xrayOn&&xrayEnded; ov.classList.toggle('show',on); if(!on)return;
+  const s=g('soc'), mx=g('cellMaxSoc'), mn=g('cellMinSoc'), i=g('currentA'), l=L.soc(s);
+  const spread=has(mx)&&has(mn)?(mx-mn):null, fr=has(s)?Math.max(0,Math.min(100,s))/100:0;
+  ['hvs1','hvs2'].forEach(id=>$(id).setAttribute('stop-color',HVC[l]||HVC.na));
+  $('hvs2').setAttribute('offset',fr); $('hvs3').setAttribute('offset',fr);
+  $('hvSoc').innerHTML='<div class="k">ประจุแบตไฮบริด (SOC)</div><div class="v '+l+'">'+f(s)+(has(s)?'<span class="u">%</span>':'')+'</div><div class="s">Li-ion '+age('hvAt')+'</div>';
+  $('hvCell').innerHTML='<div class="k">ความต่างเซลล์</div><div class="v">'+(has(spread)?'Δ '+spread.toFixed(1)+'<span class="u">%</span>':'—')+'</div><div class="s">สูงสุด '+f(mx,1)+' · ต่ำสุด '+f(mn,1)+' %</div>';
+  const cur2=!has(i)?'—':(i>0?'+':'')+(+i).toFixed(1)+'<span class="u">A · '+(i>0.5?'ชาร์จ':'จ่าย')+'</span>';
+  $('hvPwr').innerHTML='<div class="k">แรงดันแพ็ก</div><div class="v">'+f(g('packV'),1)+(has(g('packV'))?'<span class="u">V</span>':'')+'</div><div class="k" style="margin-top:6px">กระแส</div><div class="v">'+cur2+'</div><div class="s">อายุแบต (SOH) รถไม่ส่งค่านี้ผ่าน OBD</div>';
+}
+let xrayFail=false;
 let cur='hero';
 function goHero(ev){ setMode('hero',ev); }
 function renderFocus(){
   const mk=markOf(cur);
-  if(mk&&ANCH[cur]&&cur!=='lights'){ hudtag.innerHTML='<span class="st '+(mk.l==='ok'?'':mk.l)+'"></span>'+mk.t; hud.classList.add('show'); }
+  if(mk&&ANCH[cur]&&cur!=='lights'&&!(cur==='hybrid'&&xrayOn)){ hudtag.innerHTML='<span class="st '+(mk.l==='ok'?'':mk.l)+'"></span>'+mk.t; hud.classList.add('show'); }
   else hud.classList.remove('show');
   placeAnchors();
-  const html=cardOf(cur);
+  renderHv();
+  const html=(cur==='hybrid'&&!xrayFail)?null:cardOf(cur);   // hybrid: data is drawn on the pack instead of a card
   if(html){ card.innerHTML=html+'<button class="back" onclick="goHero(event)">← กลับภาพรวม</button>'; card.classList.add('show'); }
   else card.classList.remove('show');
 }
@@ -361,7 +406,7 @@ function setMode(m,ev){
   if(m!=='hybrid') stopXray();
   if(m==='hybrid') spinTo(FOCUS.hybrid,()=>{ if(cur==='hybrid') startXray(); });
   else if(m in FOCUS) spinTo(FOCUS[m]);
-  stage.style.transformOrigin='85% 55%'; stage.style.transform=m==='hero'?'':'scale(1.15)';   // origin near the card: car slides left, no bare edges
+  stage.style.transformOrigin=m==='hybrid'?'45% 55%':'85% 55%'; stage.style.transform=m==='hero'?'':'scale(1.15)';   // origin near the card: car slides left, no bare edges
   document.querySelectorAll('.fb').forEach(b=>b.classList.toggle('active', b.dataset.m===m));
   screen.classList.toggle('focus', m!=='hero');
   renderFocus();
@@ -397,8 +442,7 @@ function layoutFrame(){   // emulate object-fit:cover, but as a real box the hot
   frameBox.style.left=(W-IW*s)/2+'px'; frameBox.style.top=(H-IH*s)/2+'px';
 }
 function placeOne(el,name){
-  if(el===hud&&xrayOn){ if(!xrayEnded){ el.classList.add('off'); return; }   // battery pack on the X-ray end frame
-    el.classList.remove('off','alt'); el.style.left=XRAY_HV[0]+'%'; el.style.top=XRAY_HV[1]+'%'; return; }
+  if(el===hud&&xrayOn){ el.classList.add('off'); return; }   // X-ray: the battery overlay (#hvov) replaces the pill
   const p=anchorAt(name,frame);
   if(!p){ el.classList.add('off'); return; }
   el.classList.remove('off'); el.style.left=p.x+'%'; el.style.top=p.y+'%'; el.classList.toggle('alt',p.x>(ANCH[name].altAt||58));
@@ -418,13 +462,13 @@ function spinTo(target,done){   // animate along the shortest way round
 // ---- hybrid X-ray: plays once after the car reaches frame 44, then holds on the last frame ----
 const XRAY_HV=[37,56];
 let xrayOn=false, xrayEnded=false;
-function startXray(){ const v=$('xrayvid'); xrayOn=true; xrayEnded=false; placeAnchors();
+function startXray(){ const v=$('xrayvid'); xrayOn=true; xrayEnded=false; xrayFail=false; placeAnchors();
   try{ v.currentTime=0; }catch(e){}
-  const p=v.play(); if(p&&p.catch)p.catch(()=>stopXray());
+  const p=v.play(); if(p&&p.catch)p.catch(()=>{ stopXray(); xrayFail=true; renderFocus(); });
   $('xray').classList.add('show'); }
 function stopXray(){ if(!xrayOn)return; xrayOn=false; xrayEnded=false; $('xray').classList.remove('show');
-  try{ $('xrayvid').pause(); }catch(e){} placeAnchors(); }
-$('xrayvid').addEventListener('ended',()=>{ if(!xrayOn)return; xrayEnded=true; placeAnchors(); });
+  try{ $('xrayvid').pause(); }catch(e){} renderFocus(); }
+$('xrayvid').addEventListener('ended',()=>{ if(!xrayOn)return; xrayEnded=true; placeAnchors(); renderHv(); });
 let dragging=false,lx=0,acc=0,moved=0;
 function dn(e){ dragging=true; moved=0; lx=e.clientX; clearInterval(spinT); stopXray(); }
 function mv(e){ if(!dragging)return; const dx=e.clientX-lx; acc+=dx; moved+=Math.abs(dx); lx=e.clientX;
