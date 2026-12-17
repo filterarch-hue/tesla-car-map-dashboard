@@ -37,7 +37,7 @@ export default function SettingsMenu({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="pointer-events-auto absolute left-4 top-4 flex flex-col items-start gap-2">
+    <div className="pointer-events-auto absolute left-4 top-4 z-30 flex max-h-[calc(100%-2rem)] flex-col items-start gap-2">
       <button
         onClick={() => setOpen((o) => !o)}
         className={`flex h-12 w-12 items-center justify-center rounded-2xl border shadow-panel backdrop-blur-md active:bg-zinc-800 ${
@@ -51,7 +51,7 @@ export default function SettingsMenu({
       </button>
 
       {open && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-2 shadow-panel backdrop-blur-md">
+        <div className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain rounded-2xl border border-zinc-800 bg-zinc-900/95 p-2 shadow-panel backdrop-blur-md">
           <button
             onClick={() => {
               setOpen(false);
