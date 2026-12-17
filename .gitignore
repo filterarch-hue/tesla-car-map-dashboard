@@ -9,3 +9,6 @@ dist-ssr
 
 # Build artifacts (attached to GitHub Releases instead)
 *.apk
+
+# original Veo source clips (kept locally, too big for git)
+assets-src/

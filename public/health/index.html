@@ -8,8 +8,19 @@ html,body{height:100%;overflow:hidden}
 .screen{position:fixed;inset:0;overflow:hidden;color:#e9ebee;
   background:radial-gradient(120% 110% at 50% 22%, #3a322b 0%, #221e1b 45%, #121214 78%, #0c0c0e 100%)}
 /* ---- car stage (dark cinematic lit frame) ---- */
-.stage{position:absolute;inset:0;transition:transform .8s cubic-bezier(.22,.61,.36,1);transform-origin:50% 50%;will-change:transform}
-.car{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 50%}
+/* stage = 360° turntable (Veo frames). .frame is sized by JS to the image's cover box so
+   hotspots placed in % of the image stay glued to the car while it rotates. */
+.stage{position:absolute;inset:0;transition:transform .8s cubic-bezier(.22,.61,.36,1);transform-origin:50% 50%;will-change:transform;
+  touch-action:none;cursor:grab;background:#0e0e10}
+.stage:active{cursor:grabbing}
+.frame{position:absolute}
+.car{position:absolute;inset:0;width:100%;height:100%;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.hs.off,.hud.off{opacity:0!important;pointer-events:none}
+.spin{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:24;display:inline-flex;align-items:center;gap:8px;
+  background:rgba(22,24,28,.55);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);color:#c9cdd2;font-size:12px;
+  padding:7px 15px;border-radius:40px;pointer-events:none;transition:opacity .4s;letter-spacing:.3px}
+.spin b{font-weight:500;letter-spacing:2px;color:#9a9fa6;font-size:11px}
+.screen.focus .spin{opacity:0}
 /* ---- HUD marker ---- */
 .hud{position:absolute;z-index:22;pointer-events:none;opacity:0;transform:translate(-50%,-50%) scale(.7);
   transition:opacity .45s ease,transform .5s cubic-bezier(.22,.61,.36,1)}
@@ -41,7 +52,7 @@ html,body{height:100%;overflow:hidden}
 .ava{width:36px;height:36px;border-radius:50%;margin-left:6px;background:linear-gradient(135deg,#565a60,#2c2e33)}
 /* ---- hotspots (hero only) ---- */
 .hs{position:absolute;transform:translate(-50%,-50%);z-index:20;cursor:pointer;transition:opacity .4s ease}
-.screen.focus .hs,.screen.in360 .hs{opacity:0;pointer-events:none}
+.screen.focus .hs{opacity:0;pointer-events:none}
 .hs .ring{width:38px;height:38px;border-radius:50%;border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;background:rgba(16,17,20,.5);box-shadow:0 0 0 2px rgba(0,0,0,.35),0 6px 16px rgba(0,0,0,.45);animation:pulse 2.2s ease-out infinite}
 .hs .ring i{width:9px;height:9px;border-radius:50%;background:#fff}
 @keyframes pulse{0%{box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 0 0 rgba(255,255,255,.4)}70%{box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 0 17px rgba(255,255,255,0)}100%{box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 0 0 rgba(255,255,255,0)}}
@@ -96,16 +107,8 @@ html,body{height:100%;overflow:hidden}
 .fb.active{background:#fff;color:#16181b}
 .fb .rip{position:absolute;border-radius:50%;background:rgba(255,255,255,.18);transform:translate(-50%,-50%);pointer-events:none;animation:rip .6s ease-out}
 @keyframes rip{from{width:0;height:0;opacity:.6}to{width:220px;height:220px;opacity:0}}
-/* ---- 360 viewer (Veo frames) ---- */
-.r360{position:absolute;inset:0;z-index:26;opacity:0;pointer-events:none;transition:opacity .5s ease;background:#0e0e10}
-.r360.show{opacity:1;pointer-events:auto;cursor:grab}
-.r360.show:active{cursor:grabbing}
-.r360 img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;user-select:none;-webkit-user-drag:none}
-.r360 .pill{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:8px;
-  background:rgba(22,24,28,.6);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);color:#e9ebee;font-size:13px;padding:9px 18px;border-radius:40px;z-index:2}
-.r360 .deg{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);font-size:12px;letter-spacing:3px;color:#9a9fa6;z-index:2}
-/* ---- intro video ---- */
-.intro{position:absolute;inset:0;z-index:60;background:#000;transition:opacity .7s ease}
+/* ---- intro video (Hero_1 + Hero_2; last frame = 360 frame 0) ---- */
+.intro{position:absolute;inset:0;z-index:60;background:#000;transition:opacity .5s ease}
 .intro.hide{opacity:0;pointer-events:none}
 .intro video{width:100%;height:100%;object-fit:cover}
 .intro .skip{position:absolute;right:28px;bottom:28px;background:rgba(22,24,28,.6);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.18);color:#e9ebee;font-size:13px;padding:9px 18px;border-radius:30px;cursor:pointer;font-family:inherit}
@@ -117,19 +120,20 @@ html,body{height:100%;overflow:hidden}
 <body>
 <div class="screen" id="screen">
   <!-- car -->
-  <div class="stage" id="stage"><img class="car" src="hero_dark.jpg" alt=""></div>
+  <div class="stage" id="stage"><div class="frame" id="frame">
+    <img class="car" id="carimg" src="v360/f00.jpg" alt="" draggable="false">
+    <!-- hotspots ride on the turntable: positions are % of the image, updated per frame -->
+    <div class="hs alt na" id="hs-engine" data-a="engine" onclick="hsClick('engine')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">เครื่องยนต์ · —</div></div>
+    <div class="hs na" id="hs-hybrid" data-a="hybrid" onclick="hsClick('hybrid')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">แบตไฮบริด · —</div></div>
+    <div class="hs na" id="hs-fuel" data-a="fuel" onclick="hsClick('fuel')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">น้ำมัน · —</div></div>
+    <!-- HUD marker (focused system) -->
+    <div class="hud" id="hud"><div class="lead"></div><div class="tgt"><div class="dot"></div></div><div class="tag" id="hudtag"></div></div>
+  </div></div>
 
   <!-- lights reveal video (ระบบไฟ) -->
   <div class="ltlayer" id="ltlayer"><video id="ltvid" src="lights.mp4" muted playsinline preload="auto" poster="lights_off.jpg"></video></div>
 
-  <!-- HUD marker -->
-  <div class="hud" id="hud"><div class="lead"></div><div class="tgt"><div class="dot"></div></div><div class="tag" id="hudtag"></div></div>
-
-  <!-- 360 viewer -->
-  <div class="r360" id="r360"><img id="r360img" src="v360/f00.jpg" alt="">
-    <div class="deg" id="r360deg">FRONT ¾</div>
-    <div class="pill"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#e9ebee" stroke-width="1.6" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 4v5h-5"/></svg> ลากซ้าย-ขวาเพื่อหมุน</div>
-  </div>
+  <div class="spin" id="spin"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 4v5h-5"/></svg> ลากเพื่อหมุน · <b id="deg">FRONT ¾</b></div>
 
   <!-- top bar -->
   <div class="top">
@@ -139,11 +143,6 @@ html,body{height:100%;overflow:hidden}
       <span class="chip st-wait" id="chip"><span class="ico"></span><span id="chiptxt">กำลังรอข้อมูล OBD…</span></span>
     </div>
   </div>
-
-  <!-- hotspots (hero) -->
-  <div class="hs alt na" id="hs-engine" style="left:63%;top:50%" onclick="setMode('engine')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">เครื่องยนต์ · —</div></div>
-  <div class="hs na" id="hs-hybrid" style="left:40%;top:47%" onclick="setMode('hybrid')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">แบตไฮบริด · —</div></div>
-  <div class="hs na" id="hs-fuel" style="left:34%;top:56%" onclick="setMode('fuel')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">น้ำมัน · —</div></div>
 
   <!-- detail card -->
   <div class="card" id="card"></div>
@@ -156,9 +155,7 @@ html,body{height:100%;overflow:hidden}
     <button class="fb" data-m="batt12" onclick="setMode('batt12',event)">ระบบไฟ 12V</button>
     <button class="fb" data-m="fuel" onclick="setMode('fuel',event)">เชื้อเพลิง</button>
     <button class="fb" data-m="wheel" onclick="setMode('wheel',event)">ล้อ-ยาง</button>
-    <button class="fb" data-m="lights" onclick="setMode('lights',event)">ระบบไฟ</button>
-    <button class="fb" data-m="r360" onclick="setMode('r360',event)">360°</button>
-  </div>
+    <button class="fb" data-m="lights" onclick="setMode('lights',event)">ระบบไฟ</button>  </div>
 
   <!-- intro reveal video -->
   <div class="intro" id="intro">
@@ -169,14 +166,30 @@ html,body{height:100%;overflow:hidden}
 
 <script>
 const $=id=>document.getElementById(id);
-const stage=$('stage'), screen=$('screen'), card=$('card'), hud=$('hud'), hudtag=$('hudtag'),
-      r360=$('r360'), r360img=$('r360img'), r360deg=$('r360deg');
+const stage=$('stage'), frameBox=$('frame'), carimg=$('carimg'), screen=$('screen'), card=$('card'), hud=$('hud'), hudtag=$('hudtag');
 
-const VIEW={ hero:{o:'50% 50%',s:1.0},
-  engine:{o:'63% 52%',s:1.32}, hybrid:{o:'42% 50%',s:1.32}, batt12:{o:'60% 52%',s:1.34},
-  fuel:{o:'34% 52%',s:1.3}, wheel:{o:'60% 66%',s:1.4}, lights:{o:'66% 56%',s:1.34} };
-const POS={ engine:{x:63,y:50,alt:1}, hybrid:{x:40,y:47,alt:0}, batt12:{x:60,y:52,alt:1},
-  fuel:{x:34,y:52,alt:0}, wheel:{x:60,y:66,alt:0}, lights:{x:66,y:56,alt:1} };
+// ---- 360 turntable: 60 frames (v360/f00..f59, 1280x720) cut from C1-360 ----
+const NF=60, IW=1280, IH=720;
+const LABELS={0:'FRONT ¾',8:'SIDE',15:'REAR ¾',23:'REAR',30:'REAR ¾',38:'SIDE',45:'FRONT ¾',53:'FRONT'};
+// Anchor points (% of image) measured on keyframes, linearly interpolated between them.
+const KF=[0,8,15,23,30,38,45,53];
+const ANCH={
+  engine:{p:[[36,42],[20,40],[30,47],[53,40],[80,42],[80,44],[71,45],[54,35]],hide:[19,27]},
+  hybrid:{p:[[77,50],[69,53],[56,56],[53,51],[70,54],[38,50],[34,47],[54,48]]},
+  fuel:  {p:[[81,46],[80,42],[67,47],[35,43],[50,45],[50,45],[50,45],[82,44]],show:[55,21],altAt:86},
+  wheel: {p:[[59,67],[28,63],[27,65],[50,62],[82,67],[72,62],[52,60],[36,63]],hide:[20,26]},
+};
+ANCH.batt12=ANCH.engine;
+const FOCUS={engine:0,batt12:0,hybrid:8,fuel:12,wheel:4,lights:0};   // best frame per system
+const inRange=(f,[a,b])=>a<=b?(f>=a&&f<=b):(f>=a||f<=b);
+function anchorAt(name,f){
+  const A=ANCH[name]; if(!A)return null;
+  if(A.hide&&inRange(f,A.hide))return null;
+  if(A.show&&!inRange(f,A.show))return null;
+  let k=KF.length-1; for(let i=0;i<KF.length;i++) if(KF[i]<=f) k=i;
+  const f0=KF[k], f1=k+1<KF.length?KF[k+1]:NF, p0=A.p[k], p1=A.p[(k+1)%KF.length], t=(f-f0)/(f1-f0);
+  return {x:p0[0]+(p1[0]-p0[0])*t, y:p0[1]+(p1[1]-p0[1])*t};
+}
 
 // ---- live data (posted by the NaviDash app) ----
 let D=null;                                   // HealthSnapshot | null
@@ -309,10 +322,10 @@ function cardOf(m){
 let cur='hero';
 function goHero(ev){ setMode('hero',ev); }
 function renderFocus(){
-  const mk=markOf(cur), p=POS[cur];
-  if(mk&&p&&cur!=='lights'){ hud.style.left=p.x+'%'; hud.style.top=p.y+'%'; hud.classList.toggle('alt',!!p.alt);
-    hudtag.innerHTML='<span class="st '+(mk.l==='ok'?'':mk.l)+'"></span>'+mk.t; hud.classList.add('show'); }
+  const mk=markOf(cur);
+  if(mk&&ANCH[cur]&&cur!=='lights'){ hudtag.innerHTML='<span class="st '+(mk.l==='ok'?'':mk.l)+'"></span>'+mk.t; hud.classList.add('show'); }
   else hud.classList.remove('show');
+  placeAnchors();
   const html=cardOf(cur);
   if(html){ card.innerHTML=html+'<button class="back" onclick="goHero(event)">← กลับภาพรวม</button>'; card.classList.add('show'); }
   else card.classList.remove('show');
@@ -320,20 +333,21 @@ function renderFocus(){
 function setMode(m,ev){
   if(ev&&ev.currentTarget){ const b=ev.currentTarget; const r=document.createElement('span'); r.className='rip';
     const rc=b.getBoundingClientRect(); r.style.left=(ev.clientX-rc.left)+'px'; r.style.top=(ev.clientY-rc.top)+'px'; b.appendChild(r); setTimeout(()=>r.remove(),600); }
-  cur=m; const is360=(m==='r360'), islights=(m==='lights');
-  r360.classList.toggle('show',is360); screen.classList.toggle('in360',is360);
+  cur=m; const islights=(m==='lights');
   const ltl=$('ltlayer'), ltv=$('ltvid');
   ltl.classList.toggle('show',islights);
   if(islights){ setTimeout(()=>playLights(true),120); } else { try{ltv.pause();}catch(e){} }
-  const v=VIEW[m]||VIEW.hero; stage.style.transformOrigin=v.o; stage.style.transform='scale('+v.s+')';
+  // focus: turn the car to the system's best angle and slide it left of the detail card
+  if(m in FOCUS) spinTo(FOCUS[m]);
+  stage.style.transformOrigin='85% 55%'; stage.style.transform=m==='hero'?'':'scale(1.15)';   // origin near the card: car slides left, no bare edges
   document.querySelectorAll('.fb').forEach(b=>b.classList.toggle('active', b.dataset.m===m));
-  screen.classList.toggle('focus', m!=='hero'&&!is360);
+  screen.classList.toggle('focus', m!=='hero');
   renderFocus();
 }
 function render(){
   renderChip(); renderHotspots();
-  // refresh the open card with new values (lights/360 are static)
-  if(cur!=='hero'&&cur!=='r360'&&cur!=='lights') renderFocus();
+  // refresh the open card with new values (lights is static)
+  if(cur!=='hero'&&cur!=='lights') renderFocus();
 }
 window.addEventListener('message',e=>{
   if(e.source!==window.parent)return;
@@ -351,18 +365,40 @@ function playLights(on){ const v=$('ltvid'); lightsOn=on;
   else { try{ v.pause(); v.currentTime=0; }catch(e){} }
 }
 function toggleLights(){ playLights(!lightsOn); }
-// ---- 360 scrubber (Veo frames) ----
-const NF=60; let frame=0;
-const LABELS={0:'FRONT ¾',8:'SIDE L',15:'REAR ¾ L',24:'REAR',33:'REAR ¾ R',42:'SIDE R',52:'FRONT ¾ R',59:'FRONT'};
-function setFrame(i){ frame=((i%NF)+NF)%NF; r360img.src='v360/f'+String(frame).padStart(2,'0')+'.jpg';
-  let best='',bd=99; for(const k in LABELS){const d=Math.min(Math.abs(k-frame),NF-Math.abs(k-frame)); if(d<bd){bd=d;best=LABELS[k];}} r360deg.textContent=best; }
-let dragging=false,lx=0,acc=0;
-function dn(e){ if(!r360.classList.contains('show'))return; dragging=true; lx=(e.touches?e.touches[0].clientX:e.clientX); }
-function mv(e){ if(!dragging)return; const x=(e.touches?e.touches[0].clientX:e.clientX); acc+=(x-lx); lx=x;
+// ---- 360 turntable ----
+let frame=0;
+const SRC=i=>'v360/f'+String(i).padStart(2,'0')+'.jpg';
+const PRE=[]; for(let i=0;i<NF;i++){ const im=new Image(); im.src=SRC(i); PRE.push(im); }   // no flicker while dragging
+function layoutFrame(){   // emulate object-fit:cover, but as a real box the hotspots can live in
+  const W=screen.clientWidth, H=screen.clientHeight, s=Math.max(W/IW,H/IH);
+  frameBox.style.width=IW*s+'px'; frameBox.style.height=IH*s+'px';
+  frameBox.style.left=(W-IW*s)/2+'px'; frameBox.style.top=(H-IH*s)/2+'px';
+}
+function placeOne(el,name){
+  const p=anchorAt(name,frame);
+  if(!p){ el.classList.add('off'); return; }
+  el.classList.remove('off'); el.style.left=p.x+'%'; el.style.top=p.y+'%'; el.classList.toggle('alt',p.x>(ANCH[name].altAt||58));
+}
+function placeAnchors(){
+  document.querySelectorAll('.hs[data-a]').forEach(el=>placeOne(el,el.dataset.a));
+  if(ANCH[cur]) placeOne(hud,cur);
+}
+function setFrame(i){ frame=((Math.round(i)%NF)+NF)%NF; carimg.src=SRC(frame);
+  let best='',bd=99; for(const k in LABELS){const d=Math.min(Math.abs(k-frame),NF-Math.abs(k-frame)); if(d<bd){bd=d;best=LABELS[k];}} $('deg').textContent=best;
+  placeAnchors(); }
+let spinT=null;
+function spinTo(target){   // animate along the shortest way round
+  clearInterval(spinT); let d=((target-frame)%NF+NF)%NF; if(d>NF/2)d-=NF; if(!d)return;
+  const dir=Math.sign(d); spinT=setInterval(()=>{ setFrame(frame+dir); if(frame===target)clearInterval(spinT); },28);
+}
+let dragging=false,lx=0,acc=0,moved=0;
+function dn(e){ dragging=true; moved=0; lx=e.clientX; clearInterval(spinT); }
+function mv(e){ if(!dragging)return; const dx=e.clientX-lx; acc+=dx; moved+=Math.abs(dx); lx=e.clientX;
   const step=window.innerWidth/NF/1.1; while(acc>step){setFrame(frame-1);acc-=step;} while(acc<-step){setFrame(frame+1);acc+=step;} }
-function up(){ dragging=false; }
-r360.addEventListener('pointerdown',dn); window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
-r360.addEventListener('touchstart',dn,{passive:true}); window.addEventListener('touchmove',mv,{passive:true}); window.addEventListener('touchend',up);
+function up(){ dragging=false; acc=0; }
+function hsClick(m){ if(moved>8)return; setMode(m); }   // a drag that ends on a hotspot is not a tap
+stage.addEventListener('pointerdown',dn); window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',up);
+window.addEventListener('resize',layoutFrame); layoutFrame(); setFrame(0);
 // ---- intro: once per app run (ignition), not on every return to this screen ----
 let introDone=false;
 function endIntro(){ if(introDone)return; introDone=true; const el=$('intro'); el.classList.add('hide');
