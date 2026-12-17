@@ -3,6 +3,7 @@ import { X, Loader2, Play, UploadCloud, Gauge } from 'lucide-react';
 import type { ObdApi } from '../hooks/useObd';
 import {
   STD_PIDS,
+  unknownPid,
   stdInit,
   scanSupported,
   readStdBytes,
@@ -80,7 +81,14 @@ export default function StdPidPanel({ obd, onClose }: StdPidPanelProps) {
       rawRef.current.push('SUPPORTED:\n  ' + scan.raw.join('\n  '));
 
       // Read every known PID the car reports as supported.
-      const toRead = STD_PIDS.filter((p) => scan.supported.includes(p.pid.toUpperCase()));
+      // Unknown ones are read too and shown as raw bytes (range bitmaps 20/40/60/80 skipped).
+      const known = new Set(STD_PIDS.map((p) => p.pid.toUpperCase()));
+      const toRead = [
+        ...STD_PIDS.filter((p) => scan.supported.includes(p.pid.toUpperCase())),
+        ...scan.supported
+          .filter((p) => !known.has(p) && !['20', '40', '60', '80'].includes(p))
+          .map(unknownPid),
+      ];
       const out: Row[] = [];
       for (const p of toRead) {
         setStatus(`อ่าน 01${p.pid} · ${p.name}…`);
