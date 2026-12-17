@@ -151,6 +151,27 @@ html,body{height:100%;overflow:hidden}
 .hvl .s{font-size:11px;color:rgba(255,255,255,.6);margin-top:2px}
 #hvSoc{left:36.5%;top:31%}#hvCell{left:16%;top:62%}#hvPwr{left:47%;top:65%;}
 @media (max-width:1500px){.hvl.big .v{font-size:36px}.hvl .v{font-size:17px}}
+/* v1.27: same on-car overlay for the other systems (no cards) */
+.sysov{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .45s ease;z-index:21}
+.sysov.show{opacity:1}
+.sysov svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.sysov .ld{stroke:rgba(255,255,255,.75);stroke-width:1.2;vector-effect:non-scaling-stroke;fill:none}
+.sysov .tg{position:absolute;width:46px;height:46px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #6fe6ff;box-shadow:0 0 14px rgba(111,230,255,.8),inset 0 0 10px rgba(111,230,255,.5)}
+.sysov .tg::after{content:'';position:absolute;inset:-2px;border-radius:50%;border:2px solid #6fe6ff;animation:tgp 2s ease-out infinite}
+.sysov .tg i{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#fff}
+.sysov .tg.warn{border-color:#f0a94b}.sysov .tg.bad{border-color:#ff6b6b}
+@keyframes tgp{from{transform:scale(1);opacity:.9}to{transform:scale(2.1);opacity:0}}
+.sysov .hvl.r{transform:translateX(-100%);text-align:right}
+.sysov .hvl{text-shadow:0 0 18px rgba(0,0,0,.95),0 2px 8px rgba(0,0,0,.9),0 0 3px rgba(0,0,0,1)}.sysov .hvl .v.na{color:#d5d8dc}
+.ltov{position:absolute;left:6%;bottom:130px;z-index:25;opacity:0;pointer-events:none;transition:opacity .45s ease}
+.ltov.show{opacity:1;pointer-events:auto}
+.ltov .sw{display:inline-block;vertical-align:middle;margin-left:12px}
+/* v1.27: icon dock — icons only, the active one opens into a labelled pill */
+.fb{padding:11px 13px;gap:0}
+.fb svg{width:24px;height:24px;flex:none}
+.fb .t{max-width:0;overflow:hidden;opacity:0;transition:max-width .35s ease,opacity .25s ease,margin .35s ease}
+.fb.active .t{max-width:140px;opacity:1;margin-left:8px}
+.dock{gap:4px}
 </style></head>
 <body>
 <div class="screen" id="screen">
@@ -171,6 +192,7 @@ html,body{height:100%;overflow:hidden}
       </svg>
       <div class="hvl big" id="hvSoc"></div><div class="hvl" id="hvCell"></div><div class="hvl" id="hvPwr"></div>
     </div>
+    <div class="sysov" id="sysov"><svg viewBox="0 0 100 100" preserveAspectRatio="none" id="sysld"></svg><div class="tg" id="systg"><i></i></div><div id="syslbl"></div></div>
     <!-- hotspots ride on the turntable: positions are % of the image, updated per frame -->
     <div class="hs alt na" id="hs-engine" data-a="engine" onclick="hsClick('engine')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">เครื่องยนต์ · —</div></div>
     <div class="hs na" id="hs-hybrid" data-a="hybrid" onclick="hsClick('hybrid')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">แบตไฮบริด · —</div></div>
@@ -193,18 +215,19 @@ html,body{height:100%;overflow:hidden}
     </div>
   </div>
 
+  <div class="ltov hvl" id="ltov"></div>
   <!-- detail card -->
   <div class="card" id="card"></div>
 
   <!-- function buttons -->
   <div class="dock" id="dock">
-    <button class="fb active" data-m="hero" onclick="setMode('hero',event)">ภาพรวม</button>
-    <button class="fb" data-m="engine" onclick="setMode('engine',event)">เครื่องยนต์</button>
-    <button class="fb" data-m="hybrid" onclick="setMode('hybrid',event)">แบตไฮบริด</button>
-    <button class="fb" data-m="batt12" onclick="setMode('batt12',event)">ระบบไฟ 12V</button>
-    <button class="fb" data-m="fuel" onclick="setMode('fuel',event)">เชื้อเพลิง</button>
-    <button class="fb" data-m="wheel" onclick="setMode('wheel',event)">ล้อ-ยาง</button>
-    <button class="fb" data-m="lights" onclick="setMode('lights',event)">ระบบไฟ</button>  </div>
+    <button class="fb active" data-m="hero" aria-label="ภาพรวม" title="ภาพรวม" onclick="setMode('hero',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H4a1 1 0 0 1-1-1v-3.5L5 7h14l2 5.5V16a1 1 0 0 1-1 1h-1"/><path d="M3 12.5h18"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M9.3 17h5.4"/></svg><span class="t">ภาพรวม</span></button>
+    <button class="fb" data-m="engine" aria-label="เครื่องยนต์" title="เครื่องยนต์" onclick="setMode('engine',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v6M3 13h3M6 9h3V7h5v2h2l2 3h2v-2h1v7h-1v-2h-2l-2 3H8l-2-3V9z"/></svg><span class="t">เครื่องยนต์</span></button>
+    <button class="fb" data-m="hybrid" aria-label="แบตไฮบริด" title="แบตไฮบริด" onclick="setMode('hybrid',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 11v2"/><path d="M11.5 9l-2 3h3l-2 3"/></svg><span class="t">แบตไฮบริด</span></button>
+    <button class="fb" data-m="batt12" aria-label="ระบบไฟ 12V" title="ระบบไฟ 12V" onclick="setMode('batt12',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="11" rx="2"/><path d="M7 5v3M17 5v3M6.5 13.5h3M8 12v3M14.5 13.5h3"/></svg><span class="t">ระบบไฟ 12V</span></button>
+    <button class="fb" data-m="fuel" aria-label="เชื้อเพลิง" title="เชื้อเพลิง" onclick="setMode('fuel',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M3 20h12M6 8h6M14 10h2a1 1 0 0 1 1 1v5a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg><span class="t">เชื้อเพลิง</span></button>
+    <button class="fb" data-m="wheel" aria-label="ล้อ-ยาง" title="ล้อ-ยาง" onclick="setMode('wheel',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/></svg><span class="t">ล้อ-ยาง</span></button>
+    <button class="fb" data-m="lights" aria-label="ระบบไฟ" title="ระบบไฟ" onclick="setMode('lights',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6c-4 0-7 2.7-7 6s3 6 7 6h1V6z"/><path d="M15 8l6-1M15 12h6M15 16l6 1"/></svg><span class="t">ระบบไฟ</span></button>  </div>
 
   <!-- intro reveal video -->
   <div class="intro" id="intro">
@@ -382,16 +405,66 @@ function renderHv(){
   const cur2=!has(i)?'—':(i>0?'+':'')+(+i).toFixed(1)+'<span class="u">A · '+(i>0.5?'ชาร์จ':'จ่าย')+'</span>';
   $('hvPwr').innerHTML='<div class="k">แรงดันแพ็ก</div><div class="v">'+f(g('packV'),1)+(has(g('packV'))?'<span class="u">V</span>':'')+'</div><div class="k" style="margin-top:6px">กระแส</div><div class="v">'+cur2+'</div><div class="s">อายุแบต (SOH) รถไม่ส่งค่านี้ผ่าน OBD</div>';
 }
-let xrayFail=false;
+let xrayFail=false, sysReady=false;
+const OVM=['engine','batt12','fuel','wheel'];
+function sysItems(m){   // [{k,v,l,s,big}] drawn around the system's anchor
+  const it=(k,v,l,s,big)=>({k,v,l:l||'',s:s||'',big:!!big});
+  const U2=u=>'<span class="u">'+u+'</span>';
+  const vv=(x,d,u)=>has(x)?f(x,d)+U2(u):'—';
+  switch(m){
+  case 'engine': { const c=g('coolantC'), dtc=g('dtcCount');
+    const mil=!D||D.mil==null?['—','na']:D.mil?['ติด','bad']:['ดับ','ok'];
+    return [it('อุณหภูมิน้ำหล่อเย็น',vv(c,0,'°C'),L.coolant(c),'เครื่องยนต์ i-MMD '+age('stdAt'),1),
+      it('น้ำมันเครื่อง',vv(g('oilC'),0,'°C')),
+      it('รอบเครื่อง',vv(g('rpm'),0,'rpm')),
+      it('Fuel trim สั้น / ยาว',f(g('stftPct'),1)+' / '+f(g('ltftPct'),1)+U2('%')),
+      it('ไฟ Check Engine',mil[0],mil[1]),
+      it('รหัสปัญหา (DTC)',has(dtc)?(dtc>0?dtc+' รหัส':'ไม่พบ'):'—',has(dtc)?(dtc>0?'warn':'ok'):'na')]; }
+  case 'batt12': { const v=g('ecuV'), l=L.v12(v);
+    return [it('แบตเตอรี่ 12V',vv(v,2,'V'),l,'แรงดันที่กล่อง ECU '+age('stdAt'),1),
+      it('สถานะ',({ok:'ปกติ',warn:'ควรสังเกต',bad:'ต่ำ · ควรตรวจแบต',na:'—'})[l],l,'ต่ำกว่า 11.8V = แบตอ่อน')]; }
+  case 'fuel': { const x=g('fuelPct');
+    return [it('น้ำมันเชื้อเพลิง',vv(x,0,'%'),L.fuel(x),age('stdAt'),1),
+      it('อัตราสิ้นเปลืองตอนนี้',vv(g('fuelRateLh'),1,'ลิตร/ชม.'))]; }
+  case 'wheel':
+    return [it('แรงดันลมยาง','ไม่มีเซ็นเซอร์','na','ดูไฟเตือนลมยางที่หน้าปัดรถ',1)];
+  }
+  return [];
+}
+function renderSys(){
+  const ov=$('sysov'); if(!ov)return;
+  const on=OVM.includes(cur)&&sysReady; const p=on?anchorAt(cur,frame):null;
+  ov.classList.toggle('show',!!p); if(!p)return;
+  const items=sysItems(cur), side=p.x>55?-1:1;   // labels go to the open side of the car
+  const tg=$('systg'); tg.style.left=p.x+'%'; tg.style.top=p.y+'%'; tg.className='tg '+(items[0]&&items[0].l||'');
+  const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const L1=t=>'<div class="k">'+t.k+'</div><div class="v '+t.l+'">'+t.v+'</div>'+(t.s?'<div class="s">'+t.s+'</div>':'');
+  const big=items[0], rest=items.slice(1);
+  // headline value straight above the part, one vertical leader
+  const by=cl(p.y-26,8,22);
+  let lines='<path class="ld" d="M'+p.x+','+p.y+' L'+p.x+','+(by+15)+'"/>';
+  let html='<div class="hvl big" style="left:'+p.x+'%;top:'+by+'%;transform:translateX(-50%);text-align:center">'+L1(big)+'</div>';
+  if(rest.length){   // the rest: one column in the empty margin beside the car, one elbow leader
+    const left=p.x<50, cx=left?5:95, cy=cl(p.y-20,12,70);
+    lines+='<path class="ld" d="M'+p.x+','+p.y+' L'+(left?cx+13:cx-13)+','+(cy+3)+' L'+(left?cx+11:cx-11)+','+(cy+3)+'"/>';
+    html+='<div class="hvl'+(left?'':' r')+'" style="left:'+cx+'%;top:'+cy+'%">'+rest.map(t=>'<div style="margin-bottom:10px">'+L1(t)+'</div>').join('')+'</div>';
+  }
+  $('sysld').innerHTML=lines; $('syslbl').innerHTML=html;
+}
+function renderLt(){
+  const el=$('ltov'); if(!el)return; const on=cur==='lights'; el.classList.toggle('show',on); if(!on)return;
+  el.innerHTML='<div class="k">ระบบไฟ · ภาพจำลอง</div><div class="v">ไฟหน้า + DRL<div class="sw'+(lightsOn?'':' off')+'" id="sw" onclick="toggleLights()"><i></i></div></div><div class="s">แอปอ่านสถานะไฟจากพอร์ต OBD ไม่ได้ ปุ่มนี้แค่เล่นภาพตัวอย่าง</div>';
+}
 let cur='hero';
 function goHero(ev){ setMode('hero',ev); }
 function renderFocus(){
   const mk=markOf(cur);
-  if(mk&&ANCH[cur]&&cur!=='lights'&&!(cur==='hybrid'&&xrayOn)){ hudtag.innerHTML='<span class="st '+(mk.l==='ok'?'':mk.l)+'"></span>'+mk.t; hud.classList.add('show'); }
+  if(mk&&ANCH[cur]&&cur!=='lights'&&!(cur==='hybrid'&&xrayOn)&&!OVM.includes(cur)){ hudtag.innerHTML='<span class="st '+(mk.l==='ok'?'':mk.l)+'"></span>'+mk.t; hud.classList.add('show'); }
   else hud.classList.remove('show');
   placeAnchors();
   renderHv();
-  const html=(cur==='hybrid'&&!xrayFail)?null:cardOf(cur);   // hybrid: data is drawn on the pack instead of a card
+  renderSys(); renderLt();
+  const html=((cur==='hybrid'&&!xrayFail)||OVM.includes(cur)||cur==='lights')?null:cardOf(cur);   // hybrid: data is drawn on the pack instead of a card
   if(html){ card.innerHTML=html+'<button class="back" onclick="goHero(event)">← กลับภาพรวม</button>'; card.classList.add('show'); }
   else card.classList.remove('show');
 }
@@ -405,8 +478,8 @@ function setMode(m,ev){
   // focus: turn the car to the system's best angle and slide it left of the detail card
   if(m!=='hybrid') stopXray();
   if(m==='hybrid') spinTo(FOCUS.hybrid,()=>{ if(cur==='hybrid') startXray(); });
-  else if(m in FOCUS) spinTo(FOCUS[m]);
-  stage.style.transformOrigin=m==='hybrid'?'45% 55%':'85% 55%'; stage.style.transform=m==='hero'?'':'scale(1.15)';   // origin near the card: car slides left, no bare edges
+  else if(m in FOCUS){ sysReady=false; spinTo(FOCUS[m],()=>{ sysReady=true; renderSys(); }); }
+  stage.style.transformOrigin='50% 55%';   // no side card any more: zoom on the middle stage.style.transform=m==='hero'?'':'scale(1.15)';   // origin near the card: car slides left, no bare edges
   document.querySelectorAll('.fb').forEach(b=>b.classList.toggle('active', b.dataset.m===m));
   screen.classList.toggle('focus', m!=='hero');
   renderFocus();
@@ -450,6 +523,7 @@ function placeOne(el,name){
 function placeAnchors(){
   document.querySelectorAll('.hs[data-a]').forEach(el=>placeOne(el,el.dataset.a));
   if(ANCH[cur]) placeOne(hud,cur);
+  renderSys();
 }
 function setFrame(i){ frame=((Math.round(i)%NF)+NF)%NF; carimg.src=SRC(frame);
   let best='',bd=99; for(const k in LABELS){const d=Math.min(Math.abs(k-frame),NF-Math.abs(k-frame)); if(d<bd){bd=d;best=LABELS[k];}} $('deg').textContent=best;
