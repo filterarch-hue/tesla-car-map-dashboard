@@ -54,7 +54,7 @@ export async function runFullScan(
     if (!shouldStop()) {
       onStatus('1/3 อ่านแรงดันเซลล์ 72 ก้อน…');
       const { raw: r, decoded } = await ahRead(obd, ACCORD_CELLS_COMMAND);
-      raw.push(`[เซลล์ 72] ${ACCORD_CELLS_COMMAND.reqHeader} 2228\n  raw: ${r || '(no data)'}`);
+      raw.push(`[เซลล์ 72] ${ACCORD_CELLS_COMMAND.reqHeader} 22${ACCORD_CELLS_COMMAND.pid}\n  raw: ${r || '(no data)'}`);
       const vals = decoded.map((d) => d.value).filter((v): v is number => v !== null);
       out.push('  cells: ' + decoded.map((c) => (c.value === null ? '-' : c.value.toFixed(0))).join(','));
       if (vals.length) {

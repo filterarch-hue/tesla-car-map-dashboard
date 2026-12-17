@@ -150,6 +150,8 @@ export interface Decoded {
  */
 function reassembleIsoTp(s: string): string {
   const stripped = stripElmStatus(s);
+  const framed = reassembleHeaderFrames(stripped);
+  if (framed !== null) return framed;
   if (!stripped.includes(':')) {
     return stripped.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
   }
@@ -167,6 +169,37 @@ function reassembleIsoTp(s: string): string {
   const declared = parseInt(parts[0].replace(/[^0-9A-Fa-f]/g, '').slice(0, -1), 16);
   if (declared > 0 && declared * 2 < data.length) data = data.slice(0, declared * 2);
   return data;
+}
+
+/**
+ * Headers-on (ATH1) output: each line is a raw CAN frame "18 DA F1 01 <PCI> …".
+ * Rebuild the ISO-TP payload from First/Consecutive frames ourselves.
+ * Returns null when the reply is not in this format.
+ */
+function reassembleHeaderFrames(s: string): string | null {
+  const lines = s
+    .split(/[\r\n]+/)
+    .map((l) => l.replace(/[^0-9A-Fa-f]/g, '').toUpperCase())
+    .filter((l) => /^18DA[0-9A-F]{4}/.test(l) && l.length >= 10);
+  if (!lines.length) return null;
+  let data = '';
+  let declared = 0;
+  for (const l of lines) {
+    const body = l.slice(8);
+    const type = body[0];
+    if (type === '0') {
+      const n = parseInt(body.slice(1, 2), 16);
+      return body.slice(2, 2 + n * 2);
+    }
+    if (type === '1') {
+      declared = parseInt(body.slice(1, 4), 16);
+      data = body.slice(4);
+    } else if (type === '2' && declared) {
+      data += body.slice(2);
+    }
+  }
+  if (!declared) return null;
+  return data.slice(0, declared * 2);
 }
 
 /** Extract an unsigned big-endian bit field; multiplication keeps len up to 32 safe. */
@@ -244,6 +277,7 @@ export function unitLabel(unit: string): string {
 /** Put the ELM into 29-bit mode once before reading Accord Hybrid commands. */
 export async function ahInit(o: ObdApi): Promise<void> {
   await o.raw('ATSP7', 3000); // ISO 15765-4, CAN 29-bit, 500 kbps
+  await o.raw('ATH0', 1500); // headers off so CAF prints the reassembled payload
   await o.raw('ATCAF1', 2000); // auto ISO-TP (handles multi-frame reassembly)
 }
 

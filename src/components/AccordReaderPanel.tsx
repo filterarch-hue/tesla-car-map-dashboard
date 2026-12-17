@@ -103,7 +103,7 @@ export default function AccordReaderPanel({ obd, onClose }: AccordReaderPanelPro
       await ahInit(obd);
       setStatus('อ่านแรงดันเซลล์ 72 ค่า…');
       const { raw, decoded } = await ahRead(obd, ACCORD_CELLS_COMMAND);
-      rawRef.current.push(`[เซลล์ 72] ${ACCORD_CELLS_COMMAND.reqHeader} 2228\n  raw: ${raw || '(no data)'}`);
+      rawRef.current.push(`[เซลล์ 72] ${ACCORD_CELLS_COMMAND.reqHeader} 22${ACCORD_CELLS_COMMAND.pid}\n  raw: ${raw || '(no data)'}`);
       setRawLines([...rawRef.current]);
       setCells(decoded);
       const vals = decoded.map((d) => d.value).filter((v): v is number => v !== null);
