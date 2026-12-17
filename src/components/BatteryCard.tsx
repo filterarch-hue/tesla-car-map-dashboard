@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { BatteryCharging, Loader2, Zap } from 'lucide-react';
-import type { ObdApi } from '../hooks/useObd';
-import { useBatteryMonitor } from '../hooks/useBatteryMonitor';
+import type { HealthMonitor } from '../hooks/useHealthMonitor';
 
 interface BatteryCardProps {
-  obd: ObdApi;
-  /** Poll + show only while true (connected, normal mode, no panel open). */
+  /** Shared background reader (see useHealthMonitor) — the card no longer
+   *  polls on its own, so it never competes with the health screen. */
+  monitor: HealthMonitor;
+  /** Show only while true (connected, normal mode, no panel open). */
   enabled: boolean;
 }
 
@@ -21,12 +22,12 @@ function fmt(v: number | null, d = 0): string {
 }
 
 /**
- * Compact, always-on HV-battery card for the main dashboard. Polls the Accord
- * Hybrid 202A block in the background (see useBatteryMonitor) and shows SOC,
+ * Compact, always-on HV-battery card for the main dashboard. Shows the Accord
+ * Hybrid 202A block read in the background (see useHealthMonitor) and shows SOC,
  * pack voltage, and charge/discharge current without opening the Mode 22 panel.
  */
-export default function BatteryCard({ obd, enabled }: BatteryCardProps) {
-  const { snapshot, busy, error } = useBatteryMonitor(obd, enabled);
+export default function BatteryCard({ monitor, enabled }: BatteryCardProps) {
+  const { snapshot, busy, error } = monitor;
   const [, tick] = useState(0);
 
   // Re-render once a second so the "updated Ns ago" label stays current.
@@ -40,7 +41,7 @@ export default function BatteryCard({ obd, enabled }: BatteryCardProps) {
   const soc = snapshot?.soc ?? null;
   const cur = snapshot?.currentA ?? null;
   const charging = cur !== null && cur > 0.5;
-  const ageSec = snapshot ? Math.max(0, Math.round((Date.now() - snapshot.at) / 1000)) : null;
+  const ageSec = snapshot?.hvAt ? Math.max(0, Math.round((Date.now() - snapshot.hvAt) / 1000)) : snapshot ? Math.max(0, Math.round((Date.now() - snapshot.at) / 1000)) : null;
 
   return (
     <div className="pointer-events-auto absolute bottom-4 left-4 z-20 w-60 rounded-2xl border border-zinc-800 bg-zinc-900/85 p-3 shadow-panel backdrop-blur-md">

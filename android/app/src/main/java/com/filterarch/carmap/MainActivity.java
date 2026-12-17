@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.database.Cursor;
 import android.net.Uri;
@@ -80,6 +81,49 @@ public class MainActivity extends BridgeActivity {
     if (getBridge() != null && getBridge().getWebView() != null) {
       getBridge().getWebView().addJavascriptInterface(new OtaBridge(), "AndroidOta");
       getBridge().getWebView().addJavascriptInterface(new LogBridge(), "AndroidLog");
+    }
+
+    // Auto-start on boot needs "display over other apps": Android 10+ blocks a
+    // background app from opening its screen unless that permission is on.
+    // Ask once, a few seconds after the first launch.
+    new Handler(Looper.getMainLooper()).postDelayed(this::maybeAskOverlayPermission, 4000);
+  }
+
+  private void maybeAskOverlayPermission() {
+    try {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+      if (Settings.canDrawOverlays(this)) return;
+      SharedPreferences prefs = getSharedPreferences("navidash", MODE_PRIVATE);
+      if (prefs.getBoolean("overlayAsked", false)) return;
+      prefs.edit().putBoolean("overlayAsked", true).apply();
+      Intent i = new Intent(
+          Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+          Uri.parse("package:" + getPackageName()));
+      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(i);
+    } catch (Exception ignored) {
+    }
+  }
+
+  /**
+   * Open NaviDash automatically when the head unit boots (ignition on). Head
+   * units vary in which boot broadcast they send, so several are listed in the
+   * manifest. Starting an activity from the background works on Android 10+
+   * only when "display over other apps" is granted; otherwise fall back to the
+   * AlarmManager relaunch used by OTA.
+   */
+  public static class BootReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+      try {
+        Intent launch =
+            ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (launch == null) return;
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        ctx.startActivity(launch);
+      } catch (Exception e) {
+        scheduleRestart(ctx);
+      }
     }
   }
 

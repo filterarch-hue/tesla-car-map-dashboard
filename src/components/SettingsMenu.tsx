@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { Settings, Bluetooth, Box, Square, RefreshCw, Map, MapPinned, HeartPulse } from 'lucide-react';
+import { Settings, Bluetooth, Box, Square, RefreshCw, Map, MapPinned, HeartPulse, House } from 'lucide-react';
 import type { MapDimension } from '../types';
+import type { HomeScreen } from '../lib/storage';
 
 interface SettingsMenuProps {
   dimension: MapDimension;
   mapOn: boolean;
   obdReady: boolean;
+  home: HomeScreen;
+  onToggleHome: () => void;
   onToggleMap: () => void;
   onToggleDimension: () => void;
   onOpenObd: () => void;
@@ -21,6 +24,8 @@ export default function SettingsMenu({
   dimension,
   mapOn,
   obdReady,
+  home,
+  onToggleHome,
   onToggleMap,
   onToggleDimension,
   onOpenObd,
@@ -56,6 +61,16 @@ export default function SettingsMenu({
           >
             <HeartPulse className="h-5 w-5 text-emerald-400" />
             <span className="text-sm font-medium text-zinc-100">สุขภาพรถ</span>
+          </button>
+
+          <button
+            onClick={onToggleHome}
+            className="flex min-h-touch items-center gap-3 rounded-xl px-3 text-zinc-100 active:bg-zinc-800"
+          >
+            <House className="h-5 w-5 text-zinc-300" />
+            <span className="text-sm font-medium">
+              หน้าแรก: {home === 'health' ? 'สุขภาพรถ' : 'แผนที่'}
+            </span>
           </button>
 
           <button

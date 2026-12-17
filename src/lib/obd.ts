@@ -31,6 +31,7 @@ export type ObdState =
 export interface ObdStatus {
   state: ObdState;
   deviceName?: string;
+  deviceId?: string;
   serviceUuid?: string;
   writeUuid?: string;
   notifyUuid?: string;
@@ -90,6 +91,7 @@ export class ObdManager {
   private status(s: Partial<ObdStatus> & { state: ObdState }) {
     this.emit.onStatus({
       deviceName: this.currentName,
+      deviceId: this.deviceId ?? undefined,
       serviceUuid: this.serviceUuid,
       writeUuid: this.writeUuid,
       notifyUuid: this.notifyUuid,
@@ -131,12 +133,25 @@ export class ObdManager {
       this.currentName = device.name;
       this.status({ state: 'connecting' });
       this.log(`เชื่อมต่อ ${device.name}…`);
-      await BleClient.connect(device.deviceId, () => {
-        this.log('อุปกรณ์ตัดการเชื่อมต่อ');
-        this.polling = false;
-        this.connected = false;
-        this.status({ state: 'idle' });
-      });
+      // Needed when reconnecting to a remembered dongle without scanning first.
+      await BleClient.initialize({ androidNeverForLocation: true });
+      if (this.deviceId !== device.deviceId) {
+        this.serviceUuid = '';
+        this.writeUuid = '';
+        this.notifyUuid = '';
+      }
+      this.buffer = '';
+      this.pending = null;
+      await BleClient.connect(
+        device.deviceId,
+        () => {
+          this.log('อุปกรณ์ตัดการเชื่อมต่อ');
+          this.polling = false;
+          this.connected = false;
+          this.status({ state: 'idle' });
+        },
+        { timeout: 12000 }
+      );
       this.deviceId = device.deviceId;
       await this.discover(device.deviceId);
       await this.startNotify();
@@ -146,6 +161,8 @@ export class ObdManager {
       this.status({ state: 'ready' });
       this.pollLoop();
     } catch (e) {
+      // Drop a half-open link so the next auto-retry starts clean.
+      BleClient.disconnect(device.deviceId).catch(() => {});
       this.fail('connect', e);
     }
   }

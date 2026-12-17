@@ -18,6 +18,42 @@ export function saveShowMap(on: boolean): void {
   localStorage.setItem(SHOWMAP_KEY, on ? '1' : '0');
 }
 
+const OBD_DEVICE_KEY = 'carmap.obdDevice';
+const HOME_KEY = 'carmap.home';
+
+export interface SavedObdDevice {
+  deviceId: string;
+  name: string;
+}
+
+/** The OBD dongle that last connected successfully, so later launches can
+ *  reconnect straight away without a BLE scan. */
+export function loadObdDevice(): SavedObdDevice | null {
+  try {
+    const v = localStorage.getItem(OBD_DEVICE_KEY);
+    const d = v ? (JSON.parse(v) as SavedObdDevice) : null;
+    return d && d.deviceId ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveObdDevice(d: SavedObdDevice | null): void {
+  if (d) localStorage.setItem(OBD_DEVICE_KEY, JSON.stringify(d));
+  else localStorage.removeItem(OBD_DEVICE_KEY);
+}
+
+export type HomeScreen = 'health' | 'map';
+
+/** Which screen the app opens on. Defaults to the car-health screen. */
+export function loadHome(): HomeScreen {
+  return localStorage.getItem(HOME_KEY) === 'map' ? 'map' : 'health';
+}
+
+export function saveHome(h: HomeScreen): void {
+  localStorage.setItem(HOME_KEY, h);
+}
+
 export function loadPlaces(): Record<string, LatLng> {
   try {
     return JSON.parse(localStorage.getItem(PLACES_KEY) ?? '{}');

@@ -2,7 +2,7 @@
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Accord Hybrid · สุขภาพรถ</title>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@200;300;400;500;600&family=Inter:wght@200;300;400;500;600;700&display=swap');
+@import url('fonts/fonts.css'); /* bundled locally: works with no internet in the car */
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Inter','Noto Sans Thai',system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden}
 .screen{position:fixed;inset:0;overflow:hidden;color:#e9ebee;
@@ -59,7 +59,18 @@ html,body{height:100%;overflow:hidden}
 .card .subh{font-size:13px;color:#9a9fa6;margin-top:3px;margin-bottom:18px}
 .row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}
 .row .k{font-size:14px;color:#b4b8be}.row .v{font-size:16px;color:#f2f3f5;font-weight:500}.v .u{font-size:12px;color:#9a9fa6;font-weight:400}
-.ok{color:#5fd98f}.warn{color:#f0a94b}
+.ok,.row .v.ok{color:#5fd98f}.warn,.row .v.warn{color:#f0a94b}.bad,.row .v.bad{color:#ff6b6b}.na,.row .v.na,.tyre .p.na{color:#80858c}
+.chip.st-warn{background:rgba(240,169,75,.14);border-color:rgba(240,169,75,.4);color:#f0b45f}
+.chip.st-bad{background:rgba(255,107,107,.14);border-color:rgba(255,107,107,.45);color:#ff8a8a}
+.chip.st-wait{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#c2c6cc}
+.chip .ico{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor;flex:none}
+.chip.st-wait .ico{animation:blink 1.2s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.hs.warn .lbl::before,.hud .tag .st.warn{background:#f0a94b;box-shadow:0 0 8px #f0a94b}
+.hs.bad .lbl::before,.hud .tag .st.bad{background:#ff6b6b;box-shadow:0 0 8px #ff6b6b}
+.hs.na .lbl::before,.hud .tag .st.na{background:#80858c;box-shadow:none}
+.note{font-size:12px;color:#8a8f96;margin-top:12px;line-height:1.5}
+.age{font-size:11px;color:#80858c;margin-left:6px;font-weight:400}
 .bar{height:7px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:10px}
 .bar>i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#2f9e63,#57c98a);width:0;transition:width 1s ease}
 .cells{display:flex;gap:6px;margin-top:14px}
@@ -122,19 +133,17 @@ html,body{height:100%;overflow:hidden}
 
   <!-- top bar -->
   <div class="top">
-    <div class="left"><span class="burger"><i></i><i></i><i></i></span><span class="brand">Accord <b>Hybrid</b></span></div>
+    <div class="left" style="padding-left:150px"><span class="brand">Accord <b>Hybrid</b></span></div>
     <div class="titlemid">สุขภาพรถ</div>
     <div class="rightwrap">
-      <span class="chip"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5fd98f" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg> ปกติ · ไม่มีไฟเตือน</span>
-      <span class="bell"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e9ebee" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>
-      <span class="ava"></span>
+      <span class="chip st-wait" id="chip"><span class="ico"></span><span id="chiptxt">กำลังรอข้อมูล OBD…</span></span>
     </div>
   </div>
 
   <!-- hotspots (hero) -->
-  <div class="hs alt" style="left:63%;top:50%" onclick="setMode('engine')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">เครื่องยนต์ · 86°C</div></div>
-  <div class="hs" style="left:40%;top:47%" onclick="setMode('hybrid')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">แบตไฮบริด · 92%</div></div>
-  <div class="hs" style="left:60%;top:66%" onclick="setMode('wheel')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">ล้อ/ยาง · ปกติ</div></div>
+  <div class="hs alt na" id="hs-engine" style="left:63%;top:50%" onclick="setMode('engine')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">เครื่องยนต์ · —</div></div>
+  <div class="hs na" id="hs-hybrid" style="left:40%;top:47%" onclick="setMode('hybrid')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">แบตไฮบริด · —</div></div>
+  <div class="hs na" id="hs-fuel" style="left:34%;top:56%" onclick="setMode('fuel')"><div class="lead"></div><div class="ring"><i></i></div><div class="lbl">น้ำมัน · —</div></div>
 
   <!-- detail card -->
   <div class="card" id="card"></div>
@@ -144,7 +153,7 @@ html,body{height:100%;overflow:hidden}
     <button class="fb active" data-m="hero" onclick="setMode('hero',event)">ภาพรวม</button>
     <button class="fb" data-m="engine" onclick="setMode('engine',event)">เครื่องยนต์</button>
     <button class="fb" data-m="hybrid" onclick="setMode('hybrid',event)">แบตไฮบริด</button>
-    <button class="fb" data-m="batt12" onclick="setMode('batt12',event)">แบต 12V</button>
+    <button class="fb" data-m="batt12" onclick="setMode('batt12',event)">ระบบไฟ 12V</button>
     <button class="fb" data-m="fuel" onclick="setMode('fuel',event)">เชื้อเพลิง</button>
     <button class="fb" data-m="wheel" onclick="setMode('wheel',event)">ล้อ-ยาง</button>
     <button class="fb" data-m="lights" onclick="setMode('lights',event)">ระบบไฟ</button>
@@ -159,87 +168,184 @@ html,body{height:100%;overflow:hidden}
 </div>
 
 <script>
-const stage=document.getElementById('stage'), screen=document.getElementById('screen'),
-      card=document.getElementById('card'), hud=document.getElementById('hud'), hudtag=document.getElementById('hudtag'),
-      r360=document.getElementById('r360'), r360img=document.getElementById('r360img'), r360deg=document.getElementById('r360deg');
+const $=id=>document.getElementById(id);
+const stage=$('stage'), screen=$('screen'), card=$('card'), hud=$('hud'), hudtag=$('hudtag'),
+      r360=$('r360'), r360img=$('r360img'), r360deg=$('r360deg');
 
 const VIEW={ hero:{o:'50% 50%',s:1.0},
   engine:{o:'63% 52%',s:1.32}, hybrid:{o:'42% 50%',s:1.32}, batt12:{o:'60% 52%',s:1.34},
   fuel:{o:'34% 52%',s:1.3}, wheel:{o:'60% 66%',s:1.4}, lights:{o:'66% 56%',s:1.34} };
-const MARK={
-  engine:{x:63,y:50,alt:1,tag:'เครื่องยนต์ <b>86<span class="u">°C</span></b>'},
-  hybrid:{x:40,y:47,alt:0,tag:'แบตไฮบริด <b>92<span class="u">%</span></b>'},
-  batt12:{x:60,y:52,alt:1,tag:'แบตสตาร์ท 12V <b>12.4<span class="u">V</span></b>'},
-  fuel:{x:34,y:52,alt:0,tag:'เชื้อเพลิง <b>38<span class="u">% · ~410กม.</span></b>'},
-  wheel:{x:60,y:66,alt:0,tag:'ล้อ/ยาง <b>ปกติ</b>'},
-  lights:{x:66,y:56,alt:1,tag:'ไฟหน้า · DRL <b>เปิด</b>'}
+const POS={ engine:{x:63,y:50,alt:1}, hybrid:{x:40,y:47,alt:0}, batt12:{x:60,y:52,alt:1},
+  fuel:{x:34,y:52,alt:0}, wheel:{x:60,y:66,alt:0}, lights:{x:66,y:56,alt:1} };
+
+// ---- live data (posted by the NaviDash app) ----
+let D=null;                                   // HealthSnapshot | null
+let OBD={state:'idle',deviceName:null,paired:false};
+const has=v=>v!==null&&v!==undefined&&isFinite(v);
+const f=(v,d)=>has(v)?(+v).toFixed(d||0):'—';
+const hhmm=t=>{const x=new Date(t);return String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0');};
+const g=k=>D?D[k]:null;
+const pct=(v,lo,hi)=>has(v)?Math.max(0,Math.min(100,((v-lo)/(hi-lo))*100)):0;
+
+// ---- thresholds → 'ok' | 'warn' | 'bad' | 'na' ----
+const L={
+  coolant:v=>!has(v)?'na':v>105?'bad':v>100?'warn':'ok',
+  mil:()=>(!D||D.mil==null)?'na':D.mil?'bad':(D.dtcCount>0?'warn':'ok'),
+  v12:v=>!has(v)?'na':v<11.8?'bad':(v<12.2||v>15.2)?'warn':'ok',
+  fuel:v=>!has(v)?'na':v<10?'bad':v<20?'warn':'ok',
+  soc:v=>!has(v)?'na':v<20?'warn':'ok',
 };
-const CARDS={
- engine:`<h3>🌡️ เครื่องยนต์</h3><div class="subh">ระบบขับเคลื่อน i-MMD · เบนซิน+มอเตอร์</div>
-  <div class="row"><span class="k">อุณหภูมิน้ำหล่อเย็น</span><span class="v ok">86<span class="u">°C</span></span></div>
-  <div class="bar"><i data-w="62%"></i></div>
-  <div class="row"><span class="k">น้ำมันเครื่อง</span><span class="v ok">ปกติ</span></div>
-  <div class="row"><span class="k">Fuel trim</span><span class="v">+1.6<span class="u">%</span></span></div>
-  <div class="row" style="border-bottom:none"><span class="k">รหัสปัญหา (DTC)</span><span class="v ok">ไม่พบ</span></div>`,
- hybrid:`<h3>🔋 แบตเตอรี่ไฮบริด</h3><div class="subh">Li-ion · สุขภาพโดยรวม</div>
-  <div class="row"><span class="k">สุขภาพแบต</span><span class="v ok">92<span class="u">%</span></span></div>
-  <div class="bar"><i data-w="92%"></i></div>
-  <div class="row"><span class="k">ความต่างเซลล์</span><span class="v ok">Δ 16 <span class="u">mV</span></span></div>
-  <div class="row" style="border:none"><span class="k">สมดุลเซลล์</span><span class="v ok">สมดุลดี</span></div>
-  <div class="cells"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i><i class="c5"></i><i class="c6"></i></div>`,
- batt12:`<h3>⚡ แบตสตาร์ท 12V</h3><div class="subh">แบตเตอรี่ระบบไฟฟ้า</div>
-  <div class="row"><span class="k">แรงดัน (ดับเครื่อง)</span><span class="v ok">12.4<span class="u">V</span></span></div>
-  <div class="bar"><i data-w="78%"></i></div>
-  <div class="row"><span class="k">ขณะสตาร์ท</span><span class="v ok">10.9<span class="u">V</span></span></div>
-  <div class="row" style="border:none"><span class="k">สุขภาพ</span><span class="v ok">ดี</span></div>`,
- fuel:`<h3>⛽ เชื้อเพลิง</h3><div class="subh">ระดับน้ำมัน · ระยะวิ่งต่อได้</div>
-  <div class="row"><span class="k">ระดับน้ำมัน</span><span class="v">38<span class="u">%</span></span></div>
-  <div class="bar"><i data-w="38%" style="background:linear-gradient(90deg,#e0902a,#f0b85a)"></i></div>
-  <div class="row"><span class="k">วิ่งต่อได้ (ประมาณ)</span><span class="v">~410<span class="u">กม.</span></span></div>
-  <div class="row" style="border:none"><span class="k">อัตราสิ้นเปลืองเฉลี่ย</span><span class="v ok">21.3<span class="u">กม./ล.</span></span></div>`,
- wheel:`<h3>🛞 ล้อ & ยาง</h3><div class="subh">แรงดันลม · สภาพดอกยาง</div>
-  <div class="tyres">
-   <div class="tyre"><div class="l">หน้าซ้าย</div><div class="p">33<span class="u">psi</span></div></div>
-   <div class="tyre"><div class="l">หน้าขวา</div><div class="p">33<span class="u">psi</span></div></div>
-   <div class="tyre"><div class="l">หลังซ้าย</div><div class="p">32<span class="u">psi</span></div></div>
-   <div class="tyre"><div class="l">หลังขวา</div><div class="p">33<span class="u">psi</span></div></div>
-  </div>
-  <div class="row" style="margin-top:6px;border-bottom:none"><span class="k">สภาพดอกยาง / TPMS</span><span class="v ok">ปกติ</span></div>`,
- lights:`<h3>💡 ระบบไฟ</h3><div class="subh">ไฟหน้า · DRL · ไฟท้าย · กดสวิตช์เพื่อเปิด/ปิด</div>
-  <div class="toggle"><span class="k">ไฟหน้า + DRL</span><div class="sw" id="sw" onclick="toggleLights()"><i></i></div></div>
-  <div class="row"><span class="k">ไฟหน้า</span><span class="v ok" id="hl-st">เปิด</span></div>
-  <div class="row"><span class="k">ไฟท้าย</span><span class="v ok" id="tl-st">เปิด</span></div>
-  <div class="row" style="border:none"><span class="k">ไฟเลี้ยว</span><span class="v ok">ปกติ</span></div>`
-};
+const RANK={na:0,ok:1,warn:2,bad:3};
+const worst=(...a)=>a.reduce((w,x)=>RANK[x]>RANK[w]?x:w,'na');
+
+function issues(){
+  const out=[];
+  const c=L.coolant(g('coolantC')); if(c==='bad')out.push(['bad','น้ำหล่อเย็นร้อนเกิน']); else if(c==='warn')out.push(['warn','น้ำหล่อเย็นค่อนข้างร้อน']);
+  if(D&&D.mil===true)out.push(['bad','ไฟ Check Engine ติด']); else if(D&&D.dtcCount>0)out.push(['warn','มีรหัสปัญหาค้าง '+D.dtcCount+' รหัส']);
+  const v=L.v12(g('ecuV')); if(v==='bad')out.push(['bad','แบต 12V ต่ำ']); else if(v==='warn')out.push(['warn','แรงดัน 12V ผิดปกติ']);
+  const fu=L.fuel(g('fuelPct')); if(fu==='bad')out.push(['bad','น้ำมันใกล้หมด']); else if(fu==='warn')out.push(['warn','น้ำมันเหลือน้อย']);
+  return out.sort((a,b)=>RANK[b[0]]-RANK[a[0]]);
+}
+
+// ---- status chip ----
+function renderChip(){
+  const chip=$('chip'), txt=$('chiptxt'); let cls='st-wait', t='';
+  const st=OBD.state, linking=(st==='connecting'||st==='init'||st==='scanning');
+  if(!D){
+    if(st==='ready') t='เชื่อมต่อแล้ว · กำลังอ่านค่า…';
+    else if(linking) t='กำลังเชื่อมต่อ OBD…';
+    else if(!OBD.paired) t='ยังไม่ได้จับคู่ OBD · กดปุ่มบลูทูธมุมซ้าย';
+    else t='รอเชื่อมต่อ OBD · ลองใหม่ทุก 10 วิ';
+  } else {
+    const is=issues(), stale=(Date.now()-D.at)>60000;
+    if(is.length){ cls=is[0][0]==='bad'?'st-bad':'st-warn'; t=is[0][1]+(is.length>1?' +'+(is.length-1):''); }
+    else { cls=''; t=D.mil===false?'ปกติ · ไม่มีไฟเตือน':'ไม่พบค่าผิดปกติ'; }
+    if(st!=='ready'){ if(!is.length)cls='st-wait'; t+=' · ค่าเมื่อ '+hhmm(D.at)+(linking?' · กำลังต่อใหม่…':' · ขาดการเชื่อมต่อ'); }
+    else t+=(stale?' · ค่าเมื่อ ':' · อ่าน ')+hhmm(D.at);
+  }
+  chip.className='chip '+cls; txt.textContent=t;
+}
+
+// ---- hero hotspots ----
+function setHs(id,lvl,text){ const el=$(id); if(!el)return; el.classList.remove('ok','warn','bad','na'); el.classList.add(lvl); el.querySelector('.lbl').textContent=text; }
+function renderHotspots(){
+  const c=g('coolantC'); setHs('hs-engine',worst(L.coolant(c),L.mil()),'เครื่องยนต์ · '+(has(c)?f(c)+'°C':'—'));
+  const s=g('soc'); setHs('hs-hybrid',L.soc(s),'แบตไฮบริด · '+(has(s)?f(s)+'%':'—'));
+  const fu=g('fuelPct'); setHs('hs-fuel',L.fuel(fu),'น้ำมัน · '+(has(fu)?f(fu)+'%':'—'));
+}
+
+// ---- HUD tag + cards ----
+const U=u=>'<span class="u">'+u+'</span>';
+const val=(v,d,u,l)=>'<span class="v '+(l||'')+'">'+f(v,d)+(has(v)?U(u):'')+'</span>';
+const row=(k,v,last)=>'<div class="row"'+(last?' style="border-bottom:none"':'')+'><span class="k">'+k+'</span>'+v+'</div>';
+const GR={warn:'linear-gradient(90deg,#c9822e,#f0a94b)',bad:'linear-gradient(90deg,#c94040,#ff6b6b)'};
+const bar=(w,grad)=>'<div class="bar"><i style="width:'+w+'%'+(grad?';background:'+grad:'')+'"></i></div>';
+const age=k=>D&&D[k]?'<span class="age">อ่านเมื่อ '+hhmm(D[k])+'</span>':'<span class="age">ยังไม่มีข้อมูล</span>';
+
+function markOf(m){
+  switch(m){
+    case 'engine': { const c=g('coolantC'); return {l:worst(L.coolant(c),L.mil()),t:'เครื่องยนต์ <b>'+f(c)+(has(c)?U('°C'):'')+'</b>'}; }
+    case 'hybrid': { const s=g('soc'); return {l:L.soc(s),t:'แบตไฮบริด <b>'+f(s)+(has(s)?U('%'):'')+'</b>'}; }
+    case 'batt12': { const v=g('ecuV'); return {l:L.v12(v),t:'ระบบไฟ 12V <b>'+f(v,1)+(has(v)?U('V'):'')+'</b>'}; }
+    case 'fuel':   { const x=g('fuelPct'); return {l:L.fuel(x),t:'เชื้อเพลิง <b>'+f(x)+(has(x)?U('%'):'')+'</b>'}; }
+    case 'wheel':  return {l:'na',t:'ล้อ/ยาง <b>ไม่มีเซ็นเซอร์</b>'};
+    case 'lights': return {l:'na',t:'ระบบไฟ <b>ภาพจำลอง</b>'};
+  }
+  return null;
+}
+
+function cardOf(m){
+  switch(m){
+  case 'engine': {
+    const c=g('coolantC'), mil=L.mil();
+    const milTxt=!D||D.mil==null?'<span class="v na">—</span>':'<span class="v '+(D.mil?'bad':'ok')+'">'+(D.mil?'ติด':'ดับ')+'</span>';
+    const dtc=g('dtcCount');
+    return '<h3>🌡️ เครื่องยนต์</h3><div class="subh">ระบบ i-MMD · เบนซิน+มอเตอร์ '+age('stdAt')+'</div>'
+      +row('อุณหภูมิน้ำหล่อเย็น',val(c,0,'°C',L.coolant(c)))+bar(pct(c,40,130),GR[L.coolant(c)])
+      +row('อุณหภูมิน้ำมันเครื่อง',val(g('oilC'),0,'°C'))
+      +row('Fuel trim สั้น / ยาว','<span class="v">'+f(g('stftPct'),1)+' / '+f(g('ltftPct'),1)+U('%')+'</span>')
+      +row('รอบเครื่อง',val(g('rpm'),0,'rpm'))
+      +row('ไฟ Check Engine',milTxt)
+      +row('รหัสปัญหา (DTC)',has(dtc)?'<span class="v '+(dtc>0?'warn':'ok')+'">'+(dtc>0?dtc+' รหัส':'ไม่พบ')+'</span>':'<span class="v na">—</span>',1);
+  }
+  case 'hybrid': {
+    const s=g('soc'), mx=g('cellMaxSoc'), mn=g('cellMinSoc'), i=g('currentA');
+    const spread=has(mx)&&has(mn)?(mx-mn):null;
+    const cur=!has(i)?'<span class="v na">—</span>':'<span class="v">'+(i>0?'+':'')+(+i).toFixed(1)+U('A · '+(i>0.5?'ชาร์จ':'จ่าย'))+'</span>';
+    return '<h3>🔋 แบตเตอรี่ไฮบริด</h3><div class="subh">Li-ion · ค่าจากกล่องแบต '+age('hvAt')+'</div>'
+      +row('ประจุตอนนี้ (SOC)',val(s,0,'%',L.soc(s)))+bar(pct(s,0,100),GR[L.soc(s)])
+      +row('อายุแบตคงเหลือ',val(g('hvLifePct'),0,'%'))
+      +row('เซลล์สูงสุด / ต่ำสุด','<span class="v">'+f(mx,1)+' / '+f(mn,1)+U('%')+'</span>')
+      +row('ความต่างเซลล์',has(spread)?'<span class="v">Δ '+spread.toFixed(1)+U('%')+'</span>':'<span class="v na">—</span>')
+      +row('แรงดันแพ็ก',val(g('packV'),1,'V'))
+      +row('กระแส',cur,1);
+  }
+  case 'batt12': {
+    const v=g('ecuV'), l=L.v12(v);
+    return '<h3>⚡ ระบบไฟ 12V</h3><div class="subh">แรงดันที่กล่อง ECU '+age('stdAt')+'</div>'
+      +row('แรงดันตอนนี้',val(v,2,'V',l))+bar(pct(v,10,15),GR[l])
+      +row('สถานะ','<span class="v '+l+'">'+({ok:'ปกติ',warn:'ควรสังเกต',bad:'ต่ำ · ควรตรวจแบต',na:'—'})[l]+'</span>',1)
+      +'<div class="note">เกณฑ์: ต่ำกว่า 11.8V = แบตอ่อน ควรตรวจ · 11.8–12.2V = ควรสังเกต</div>';
+  }
+  case 'fuel': {
+    const x=g('fuelPct');
+    return '<h3>⛽ เชื้อเพลิง</h3><div class="subh">ระดับน้ำมัน · อัตราสิ้นเปลือง '+age('stdAt')+'</div>'
+      +row('ระดับน้ำมัน',val(x,0,'%',L.fuel(x)))+bar(pct(x,0,100),GR[L.fuel(x)]||'linear-gradient(90deg,#e0902a,#f0b85a)')
+      +row('อัตราสิ้นเปลืองตอนนี้',val(g('fuelRateLh'),1,'ลิตร/ชม.'),1);
+  }
+  case 'wheel':
+    return '<h3>🛞 ล้อ & ยาง</h3><div class="subh">แรงดันลมยาง</div>'
+      +'<div class="tyres">'+['หน้าซ้าย','หน้าขวา','หลังซ้าย','หลังขวา'].map(n=>'<div class="tyre"><div class="l">'+n+'</div><div class="p na">—</div></div>').join('')+'</div>'
+      +row('แรงดันลมยาง','<span class="v na">ไม่มีเซ็นเซอร์</span>',1)
+      +'<div class="note">แอปยังอ่านค่าลมยางจากพอร์ต OBD ไม่ได้ · ดูไฟเตือนลมยางที่หน้าปัดรถแทน</div>';
+  case 'lights':
+    return '<h3>💡 ระบบไฟ</h3><div class="subh">ภาพจำลอง · ไม่ได้สั่งงานไฟรถจริง</div>'
+      +'<div class="toggle"><span class="k">เล่นภาพไฟหน้า + DRL</span><div class="sw'+(lightsOn?'':' off')+'" id="sw" onclick="toggleLights()"><i></i></div></div>'
+      +'<div class="note">แอปอ่านสถานะไฟจากพอร์ต OBD ไม่ได้ ปุ่มนี้แค่เล่นภาพตัวอย่าง</div>';
+  }
+  return null;
+}
+
 let cur='hero';
 function goHero(ev){ setMode('hero',ev); }
+function renderFocus(){
+  const mk=markOf(cur), p=POS[cur];
+  if(mk&&p&&cur!=='lights'){ hud.style.left=p.x+'%'; hud.style.top=p.y+'%'; hud.classList.toggle('alt',!!p.alt);
+    hudtag.innerHTML='<span class="st '+(mk.l==='ok'?'':mk.l)+'"></span>'+mk.t; hud.classList.add('show'); }
+  else hud.classList.remove('show');
+  const html=cardOf(cur);
+  if(html){ card.innerHTML=html+'<button class="back" onclick="goHero(event)">← กลับภาพรวม</button>'; card.classList.add('show'); }
+  else card.classList.remove('show');
+}
 function setMode(m,ev){
   if(ev&&ev.currentTarget){ const b=ev.currentTarget; const r=document.createElement('span'); r.className='rip';
     const rc=b.getBoundingClientRect(); r.style.left=(ev.clientX-rc.left)+'px'; r.style.top=(ev.clientY-rc.top)+'px'; b.appendChild(r); setTimeout(()=>r.remove(),600); }
   cur=m; const is360=(m==='r360'), islights=(m==='lights');
   r360.classList.toggle('show',is360); screen.classList.toggle('in360',is360);
-  // lights video layer
-  const ltl=document.getElementById('ltlayer'), ltv=document.getElementById('ltvid');
+  const ltl=$('ltlayer'), ltv=$('ltvid');
   ltl.classList.toggle('show',islights);
   if(islights){ setTimeout(()=>playLights(true),120); } else { try{ltv.pause();}catch(e){} }
   const v=VIEW[m]||VIEW.hero; stage.style.transformOrigin=v.o; stage.style.transform='scale('+v.s+')';
   document.querySelectorAll('.fb').forEach(b=>b.classList.toggle('active', b.dataset.m===m));
-  const mk=MARK[m];
-  if(mk&&!islights){ hud.style.left=mk.x+'%'; hud.style.top=mk.y+'%'; hud.classList.toggle('alt',!!mk.alt);
-    hudtag.innerHTML='<span class="st"></span>'+mk.tag; hud.classList.add('show'); }
-  else hud.classList.remove('show');
   screen.classList.toggle('focus', m!=='hero'&&!is360);
-  if(CARDS[m]){ card.innerHTML=CARDS[m]+'<button class="back" onclick="goHero(event)">← กลับภาพรวม</button>'; card.classList.add('show');
-    requestAnimationFrame(()=>setTimeout(()=>card.querySelectorAll('.bar>i').forEach(i=>i.style.width=i.dataset.w),180)); }
-  else card.classList.remove('show');
+  renderFocus();
 }
-// ---- lights toggle (plays the Veo off->on clip) ----
+function render(){
+  renderChip(); renderHotspots();
+  // refresh the open card with new values (lights/360 are static)
+  if(cur!=='hero'&&cur!=='r360'&&cur!=='lights') renderFocus();
+}
+window.addEventListener('message',e=>{
+  if(e.source!==window.parent)return;
+  const m=e.data; if(!m||m.type!=='navidash-health')return;
+  D=m.data||null; OBD=m.obd||OBD; render();
+});
+setInterval(renderChip,15000);
+
+// ---- lights preview (plays the Veo off->on clip; visual only) ----
 let lightsOn=true;
-function playLights(on){ const v=document.getElementById('ltvid'); lightsOn=on;
-  const sw=document.getElementById('sw'); if(sw) sw.classList.toggle('off',!on);
-  const hl=document.getElementById('hl-st'), tl=document.getElementById('tl-st');
-  if(hl){ hl.textContent=on?'เปิด':'ปิด'; hl.className='v '+(on?'ok':'warn'); }
-  if(tl){ tl.textContent=on?'เปิด':'ปิด'; tl.className='v '+(on?'ok':'warn'); }
+function playLights(on){ const v=$('ltvid'); lightsOn=on;
+  const sw=$('sw'); if(sw) sw.classList.toggle('off',!on);
   if(!v)return;
   if(on){ try{ v.currentTime=0; const p=v.play(); if(p&&p.catch)p.catch(()=>{}); }catch(e){} }
   else { try{ v.pause(); v.currentTime=0; }catch(e){} }
@@ -257,19 +363,23 @@ function mv(e){ if(!dragging)return; const x=(e.touches?e.touches[0].clientX:e.c
 function up(){ dragging=false; }
 r360.addEventListener('pointerdown',dn); window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
 r360.addEventListener('touchstart',dn,{passive:true}); window.addEventListener('touchmove',mv,{passive:true}); window.addEventListener('touchend',up);
-// ---- intro ----
+// ---- intro: once per app run (ignition), not on every return to this screen ----
 let introDone=false;
-function endIntro(){ if(introDone)return; introDone=true; const el=document.getElementById('intro'); el.classList.add('hide');
-  const vid=document.getElementById('introvid'); try{vid.pause();}catch(e){} setTimeout(()=>el.style.display='none',750); }
+function endIntro(){ if(introDone)return; introDone=true; const el=$('intro'); el.classList.add('hide');
+  const vid=$('introvid'); try{vid.pause();}catch(e){} setTimeout(()=>el.style.display='none',750); }
 (function(){ const q=new URLSearchParams(location.search);
+  let seen=false; try{ seen=sessionStorage.getItem('navidash.introSeen')==='1'; sessionStorage.setItem('navidash.introSeen','1'); }catch(e){}
   if(q.get('f')) setFrame(parseInt(q.get('f'))||0);
-  if(q.get('skipintro')||q.get('m')){ endIntro(); }
+  if(seen||q.get('skipintro')||q.get('m')){ endIntro(); }
   if(q.get('m')) setTimeout(()=>setMode(q.get('m')),200);
-  const vid=document.getElementById('introvid');
-  if(!q.get('skipintro')&&!q.get('m')){
+  const vid=$('introvid');
+  if(!introDone){
     const p=vid.play(); if(p&&p.catch)p.catch(()=>endIntro());
     vid.addEventListener('ended',endIntro); setTimeout(()=>{ if(!introDone&&vid.paused)endIntro(); },1500);
   }
+  // Demo data for previewing outside the app: ?demo=1
+  if(q.get('demo')){ const t=Date.now(); D={mil:false,dtcCount:0,coolantC:88,oilC:92,stftPct:1.6,ltftPct:-2.3,fuelPct:38,fuelRateLh:1.2,ecuV:14.1,hvLifePct:94,rpm:1200,soc:61,packV:259.4,currentA:-12.5,cellMaxSoc:62.5,cellMinSoc:60.1,cabinC:27,outsideC:33,at:t,stdAt:t,hvAt:t}; OBD={state:'ready',paired:true,deviceName:'OBD'}; }
+  render();
 })();
 </script>
 </body></html>

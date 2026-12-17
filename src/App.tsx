@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Home, Briefcase, Fuel, UtensilsCrossed, LocateFixed, X } from 'lucide-react';
+import {
+  Home,
+  Briefcase,
+  Fuel,
+  UtensilsCrossed,
+  LocateFixed,
+  Map as MapIcon,
+  Bluetooth,
+  HeartPulse,
+} from 'lucide-react';
 import MapContainer from './components/MapContainer';
 import RightSidebar from './components/RightSidebar';
 import SpeedometerOverlay from './components/SpeedometerOverlay';
@@ -17,6 +26,7 @@ import BatteryCard from './components/BatteryCard';
 import UpdateBanner from './components/UpdateBanner';
 import { useGeolocation } from './hooks/useGeolocation';
 import { useObd } from './hooks/useObd';
+import { useHealthMonitor } from './hooks/useHealthMonitor';
 import { useMode22 } from './hooks/useMode22';
 import { useOta } from './hooks/useOta';
 import { useWakeLock } from './hooks/useWakeLock';
@@ -28,6 +38,9 @@ import {
   saveActiveDestination,
   loadShowMap,
   saveShowMap,
+  loadHome,
+  saveHome,
+  type HomeScreen,
 } from './lib/storage';
 import {
   distanceMeters,
@@ -100,13 +113,26 @@ export default function App() {
   const offCountRef = useRef(0);
   const resumedRef = useRef(false);
 
-  const gps = useGeolocation(true);
-  const obd = useObd();
-  const mode22 = useMode22(obd);
-  const ota = useOta();
   const [obdOpen, setObdOpen] = useState(false);
   const [mode22Open, setMode22Open] = useState(false);
-  const [healthOpen, setHealthOpen] = useState(false);
+  // Car health is the home screen by default (setting in the gear menu).
+  const [home, setHome] = useState<HomeScreen>(() => loadHome());
+  const [healthOpen, setHealthOpen] = useState(() => loadHome() === 'health');
+  // Mount the health iframe lazily, then keep it alive so its intro/state and
+  // the data feed survive switching to the map and back.
+  const [healthMounted, setHealthMounted] = useState(() => loadHome() === 'health');
+  useEffect(() => {
+    if (healthOpen) setHealthMounted(true);
+  }, [healthOpen]);
+  const healthFrameRef = useRef<HTMLIFrameElement | null>(null);
+  /** OBD panel opened from the health screen -> return there on close. */
+  const obdFromHealthRef = useRef(false);
+
+  const gps = useGeolocation(true);
+  // Auto-connect to the remembered dongle unless a manual OBD panel owns it.
+  const obd = useObd(!obdOpen && !mode22Open);
+  const mode22 = useMode22(obd);
+  const ota = useOta();
 
   const closeMode22 = useCallback(async () => {
     await mode22.stop();
@@ -356,6 +382,7 @@ export default function App() {
         else if (obdOpen) setObdOpen(false);
         else if (searchOpen) setSearchOpen(false);
         else if (mode === 'navigation') cancelRoute();
+        else setHealthOpen(true); // back on the plain dashboard -> car health
       }
     };
     return () => {
@@ -417,6 +444,43 @@ export default function App() {
       saveShowMap(next);
       return next;
     });
+
+  const toggleHome = () =>
+    setHome((h) => {
+      const next: HomeScreen = h === 'health' ? 'map' : 'health';
+      saveHome(next);
+      return next;
+    });
+
+  // Background health reader (standard PIDs + hybrid block). Feeds both the
+  // health screen and the battery card; paused during navigation (speed comes
+  // from the gauge poll) and while a manual OBD panel owns the channel.
+  const obdReady = obd.status.state === 'ready';
+  const health = useHealthMonitor(obd, obdReady && !isNav && !mode22Open && !obdOpen);
+
+  // Push the latest snapshot + link state into the health iframe.
+  const postHealth = useCallback(() => {
+    const w = healthFrameRef.current?.contentWindow;
+    if (!w) return;
+    w.postMessage(
+      {
+        type: 'navidash-health',
+        data: health.snapshot,
+        busy: health.busy,
+        error: health.error,
+        obd: {
+          state: obd.status.state,
+          deviceName: obd.status.deviceName ?? obd.savedDevice?.name ?? null,
+          paired: !!obd.savedDevice,
+        },
+        sentAt: Date.now(),
+      },
+      '*'
+    );
+  }, [health.snapshot, health.busy, health.error, obd.status, obd.savedDevice]);
+  useEffect(() => {
+    postHealth();
+  }, [postHealth, healthMounted]);
 
   const toggleDimension = () =>
     setDimension((d) => (d === '3D' ? '2D' : '3D'));
@@ -487,7 +551,11 @@ export default function App() {
       {obdOpen && (
         <ObdDebugPanel
           obd={obd}
-          onClose={() => setObdOpen(false)}
+          onClose={() => {
+            setObdOpen(false);
+            if (obdFromHealthRef.current) setHealthOpen(true);
+            obdFromHealthRef.current = false;
+          }}
           onOpenMode22={() => setMode22Open(true)}
         />
       )}
@@ -585,7 +653,9 @@ export default function App() {
           <SettingsMenu
             dimension={dimension}
             mapOn={showMap}
-            obdReady={obd.status.state === 'ready'}
+            obdReady={obdReady}
+            home={home}
+            onToggleHome={toggleHome}
             onToggleMap={toggleMap}
             onToggleDimension={toggleDimension}
             onOpenObd={() => setObdOpen(true)}
@@ -598,10 +668,8 @@ export default function App() {
           {/* Always-on HV battery card (polls 29-bit 202A in the background).
               Paused while a manual OBD/Mode 22 panel or search is open. */}
           <BatteryCard
-            obd={obd}
-            enabled={
-              obd.status.state === 'ready' && !searchOpen && !mode22Open && !obdOpen
-            }
+            monitor={health}
+            enabled={obdReady && !searchOpen && !mode22Open && !obdOpen}
           />
 
           {/* My-location only (pinch to zoom) — map mode only */}
@@ -617,24 +685,64 @@ export default function App() {
         </>
       )}
 
-      {/* สุขภาพรถ — full-screen health dashboard (self-contained prototype in
-          public/health; pre-rendered + Veo video, no WebGL on the head unit). */}
-      {healthOpen && (
-        <div className="absolute inset-0 z-50 bg-black">
+      {/* สุขภาพรถ — the home screen. Full-screen health dashboard (self-contained
+          page in public/health, fed live OBD data over postMessage). Stays
+          mounted once opened; hidden (not unmounted) while the map is shown. */}
+      {healthMounted && (
+        <div
+          className={`absolute inset-0 z-50 bg-black ${healthOpen ? '' : 'hidden'}`}
+          aria-hidden={!healthOpen}
+        >
           <iframe
+            ref={healthFrameRef}
             src="health/index.html"
             title="สุขภาพรถ"
             className="h-full w-full border-0"
             allow="autoplay"
+            onLoad={postHealth}
           />
-          <button
-            onClick={() => setHealthOpen(false)}
-            className="pointer-events-auto absolute left-4 top-4 z-10 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-black/55 text-white shadow-panel backdrop-blur-md active:bg-white/10"
-            aria-label="ปิด"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="pointer-events-auto absolute left-4 top-4 z-10 flex gap-2">
+            <button
+              onClick={() => setHealthOpen(false)}
+              className="flex h-12 items-center gap-2 rounded-2xl border border-white/20 bg-black/55 px-3 text-white shadow-panel backdrop-blur-md active:bg-white/10"
+              aria-label="แผนที่และเมนู"
+            >
+              <MapIcon className="h-5 w-5" />
+              <span className="text-sm font-medium">แผนที่</span>
+            </button>
+            <button
+              onClick={() => {
+                obdFromHealthRef.current = true;
+                setHealthOpen(false);
+                setObdOpen(true);
+              }}
+              className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-black/55 shadow-panel backdrop-blur-md active:bg-white/10"
+              aria-label="OBD"
+            >
+              <Bluetooth
+                className={`h-5 w-5 ${
+                  obdReady
+                    ? 'text-emerald-400'
+                    : obd.status.state === 'connecting' || obd.status.state === 'init'
+                    ? 'animate-pulse text-amber-300'
+                    : 'text-zinc-300'
+                }`}
+              />
+            </button>
+          </div>
         </div>
+      )}
+
+      {/* Quick way back to car health from the map/dashboard */}
+      {!healthOpen && !isNav && !obdOpen && !mode22Open && (
+        <button
+          onClick={() => setHealthOpen(true)}
+          className="pointer-events-auto absolute left-20 top-4 z-20 flex h-12 items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/80 px-3 text-zinc-100 shadow-panel backdrop-blur-md active:bg-zinc-800"
+          aria-label="สุขภาพรถ"
+        >
+          <HeartPulse className="h-5 w-5 text-emerald-400" />
+          <span className="text-sm font-medium">สุขภาพรถ</span>
+        </button>
       )}
     </div>
   );
