@@ -5,9 +5,40 @@ import { STD_PIDS, readStdBytes, scanSupported, stdInit } from '../lib/stdPids';
 
 /** The 202A command carries SOC, pack V, current, cell SOC + temps in one read. */
 const BATTERY_CMD = ACCORD_HYBRID_COMMANDS.find((c) => c.pid === '202A')!;
-/** DID 2012 (ECU 18DBEFF1) carries USABLE_CAP; capacity drifts slowly, so read it rarely. */
-const CAPACITY_CMD = ACCORD_HYBRID_COMMANDS.find((c) => c.pid === '2012')!;
-const CAPACITY_EVERY_MS = 60000;
+/** Assumed new-pack rating (1.3 kWh / ~259 V). Own estimate, not a Honda spec. */
+export const RATED_CAP_AH = 5.0;
+const CAP_HISTORY_KEY = 'navidash.capHistory';
+
+export interface CapDay {
+  d: string;
+  cap: number | null;
+  ratio: number | null;
+  soc: number | null;
+  dcdcC?: number | null;
+}
+
+/** One entry per day (last read of the day wins), newest last, max 400 days. */
+export function loadCapHistory(): CapDay[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(CAP_HISTORY_KEY) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+function saveCapDay(e: CapDay) {
+  try {
+    const h = loadCapHistory().filter((x) => x.d !== e.d);
+    h.push(e);
+    localStorage.setItem(CAP_HISTORY_KEY, JSON.stringify(h.slice(-400)));
+  } catch {
+    /* storage full or unavailable */
+  }
+}
+function today(): string {
+  const t = new Date();
+  return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+}
 
 /** 0 and all-ones replies are "not ready" sentinels (seen with the engine off). */
 function capOrNull(v: number | null, max: number): number | null {
@@ -50,10 +81,14 @@ export interface HealthSnapshot {
   cellMinSoc: number | null;
   cabinC: number | null;
   outsideC: number | null;
-  /** HVB_CAP from 202A (Ah). Not yet calibrated against a known pack rating. */
+  /** Candidate capacity word from 202A (Ah). UNCONFIRMED (may be a temperature). */
   hvCapAh: number | null;
-  /** USABLE_CAP from 2012 (%). Meaning not yet confirmed on this car. */
-  usableCapPct: number | null;
+  /** Constant 0x2710 word from 202A as %. Meaning unknown. */
+  capRatioPct: number | null;
+  /** First day in the capacity history, to show drift. */
+  capFirstDay: string | null;
+  capFirstAh: number | null;
+  capDays: number;
   /** epoch ms of the last read that returned anything */
   at: number;
   /** epoch ms of the last good standard-PID read / 202A read */
@@ -69,7 +104,7 @@ export interface HealthMonitor {
   error: string | null;
 }
 
-type Partial0 = Partial<Omit<HealthSnapshot, 'at' | 'stdAt' | 'hvAt' | 'capAt'>>;
+type Partial0 = Partial<Omit<HealthSnapshot, 'at' | 'stdAt' | 'hvAt' | 'capAt' | 'capFirstDay' | 'capFirstAh' | 'capDays'>>;
 
 function decodeStd(pid: string, resp: string): number | null {
   const def = STD_PIDS.find((p) => p.pid === pid);
@@ -98,8 +133,6 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
   const runningRef = useRef(false);
   /** PIDs the car reports as supported (null = not scanned yet / scan failed). */
   const supportedRef = useRef<Set<string> | null>(null);
-  /** epoch ms of the last 2012 capacity read attempt. */
-  const lastCapReadRef = useRef(0);
 
   // A different dongle (or car) may support a different PID set.
   const deviceId = obd.status.deviceId;
@@ -180,21 +213,15 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
               gotHv = true;
             }
           }
-          const cap = capOrNull(get('HVB_CAP'), 655);
+          const cap = capOrNull(get('CAP_CAND'), 20);
+          const ratio = capOrNull(get('RATIO_CAND'), 655);
           if (cap !== null) {
             fresh.hvCapAh = cap;
             gotCap = true;
           }
-        }
-
-        // --- usable capacity (DID 2012), about once a minute ---
-        if (!cancelled && o.isConnected() && Date.now() - lastCapReadRef.current >= CAPACITY_EVERY_MS) {
-          lastCapReadRef.current = Date.now();
-          const { decoded } = await ahRead(o, CAPACITY_CMD);
-          const u = capOrNull(decoded.find((d) => d.id === 'USABLE_CAP')?.value ?? null, 255);
-          if (u !== null) {
-            fresh.usableCapPct = u;
-            gotCap = true;
+          if (ratio !== null) fresh.capRatioPct = ratio;
+          if (cap !== null || ratio !== null) {
+            saveCapDay({ d: today(), cap, ratio, soc: hv.soc });
           }
         }
 
@@ -223,7 +250,15 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
               cabinC: pick('cabinC'),
               outsideC: pick('outsideC'),
               hvCapAh: pick('hvCapAh'),
-              usableCapPct: pick('usableCapPct'),
+              capRatioPct: pick('capRatioPct'),
+              ...(() => {
+                const h = loadCapHistory().filter((x) => x.cap !== null);
+                return {
+                  capFirstDay: h[0]?.d ?? null,
+                  capFirstAh: h[0]?.cap ?? null,
+                  capDays: h.length,
+                };
+              })(),
               at: now,
               stdAt: gotStd ? now : prev?.stdAt ?? null,
               hvAt: gotHv ? now : prev?.hvAt ?? null,

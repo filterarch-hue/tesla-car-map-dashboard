@@ -365,9 +365,9 @@ function cardOf(m){
       +row('กระแส',cur)
       // PID 5B on this car tracks SOC (46% vs SOC 45% in the car), so it is not battery health.
       // HVB_CAP (202A) and USABLE_CAP (2012) are raw OBDb signals, not yet checked against a known rating.
-      +row('ความจุแบต (HVB_CAP)',val(g('hvCapAh'),2,'Ah'))
-      +row('ความจุใช้ได้ (USABLE_CAP)',val(g('usableCapPct'),0,'%'),1)
-      +'<div class="note">ค่าความจุยังไม่ได้ปรับเทียบ · อ่านตอนรถติดเครื่องและแบตอุ่น '+age('capAt')+' · ใช้ "ความต่างเซลล์" ดูความสมดุลของแบตไปก่อน ยิ่งน้อยยิ่งดี</div>';
+      +row('ความจุแบต (ประมาณ)',has(g('hvCapAh'))?'<span class="v">'+f(g('hvCapAh'),2)+U('Ah · ≈ '+Math.round(g('hvCapAh')/5*100)+'%')+'</span>':'<span class="v na">—</span>')
+      +row('เก็บค่าแล้ว',has(g('capDays'))&&g('capDays')>0?'<span class="v">'+g('capDays')+U('วัน · วันแรก '+f(g('capFirstAh'),2)+' Ah')+'</span>':'<span class="v na">—</span>',1)
+      +'<div class="note">ความจุยังไม่ยืนยัน · % เทียบกับ 5.0 Ah ที่ประเมินเอง · ถ้าค่าเปลี่ยนตามอากาศแสดงว่าเป็นอุณหภูมิ ไม่ใช่ความจุ '+age('capAt')+' · ใช้ "ความต่างเซลล์" ดูความสมดุลของแบตไปก่อน ยิ่งน้อยยิ่งดี</div>';
   }
   case 'batt12': {
     const v=g('ecuV'), l=L.v12(v);
@@ -406,7 +406,7 @@ function renderHv(){
   $('hvSoc').innerHTML='<div class="k">ประจุแบตไฮบริด (SOC)</div><div class="v '+l+'">'+f(s)+(has(s)?'<span class="u">%</span>':'')+'</div><div class="s">Li-ion '+age('hvAt')+'</div>';
   $('hvCell').innerHTML='<div class="k">ความต่างเซลล์</div><div class="v">'+(has(spread)?'Δ '+spread.toFixed(1)+'<span class="u">%</span>':'—')+'</div><div class="s">สูงสุด '+f(mx,1)+' · ต่ำสุด '+f(mn,1)+' %</div>';
   const cur2=!has(i)?'—':(i>0?'+':'')+(+i).toFixed(1)+'<span class="u">A · '+(i>0.5?'ชาร์จ':'จ่าย')+'</span>';
-  $('hvPwr').innerHTML='<div class="k">แรงดันแพ็ก</div><div class="v">'+f(g('packV'),1)+(has(g('packV'))?'<span class="u">V</span>':'')+'</div><div class="k" style="margin-top:6px">กระแส</div><div class="v">'+cur2+'</div><div class="s">ความจุ '+(has(g('hvCapAh'))?f(g('hvCapAh'),2)+' Ah':'—')+' · ยังไม่ได้ปรับเทียบ</div>';
+  $('hvPwr').innerHTML='<div class="k">แรงดันแพ็ก</div><div class="v">'+f(g('packV'),1)+(has(g('packV'))?'<span class="u">V</span>':'')+'</div><div class="k" style="margin-top:6px">กระแส</div><div class="v">'+cur2+'</div><div class="s">ความจุ '+(has(g('hvCapAh'))?f(g('hvCapAh'),2)+' Ah':'—')+' · ยังไม่ยืนยัน</div>';
 }
 let xrayFail=false, sysReady=false;
 const OVM=['engine','batt12','fuel','wheel'];
@@ -569,7 +569,7 @@ function endIntro(){ if(introDone)return; introDone=true; const el=$('intro'); e
     vid.addEventListener('ended',endIntro); setTimeout(()=>{ if(!introDone&&vid.paused)endIntro(); },1500);
   }
   // Demo data for previewing outside the app: ?demo=1
-  if(q.get('demo')){ const t=Date.now(); D={mil:false,dtcCount:0,coolantC:88,oilC:92,stftPct:1.6,ltftPct:-2.3,fuelPct:38,fuelRateLh:1.2,ecuV:14.1,hvLifePct:94,rpm:1200,soc:61,packV:259.4,currentA:-12.5,cellMaxSoc:62.5,cellMinSoc:60.1,cabinC:27,outsideC:33,hvCapAh:4.82,usableCapPct:93,at:t,stdAt:t,hvAt:t,capAt:t}; OBD={state:'ready',paired:true,deviceName:'OBD'}; }
+  if(q.get('demo')){ const t=Date.now(); D={mil:false,dtcCount:0,coolantC:88,oilC:92,stftPct:1.6,ltftPct:-2.3,fuelPct:38,fuelRateLh:1.2,ecuV:14.1,hvLifePct:94,rpm:1200,soc:61,packV:259.4,currentA:-12.5,cellMaxSoc:62.5,cellMinSoc:60.1,cabinC:27,outsideC:33,hvCapAh:4.7,capRatioPct:100,capFirstDay:'2026-12-17',capFirstAh:4.7,capDays:1,at:t,stdAt:t,hvAt:t,capAt:t}; OBD={state:'ready',paired:true,deviceName:'OBD'}; }
   render();
 })();
 </script>

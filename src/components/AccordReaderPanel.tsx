@@ -10,6 +10,7 @@ import {
   type Decoded,
 } from '../lib/accordHybrid';
 import { uploadLog } from '../lib/logshare';
+import { loadCapHistory } from '../hooks/useHealthMonitor';
 
 interface AccordReaderPanelProps {
   obd: ObdApi;
@@ -136,6 +137,11 @@ export default function AccordReaderPanel({ obd, onClose }: AccordReaderPanelPro
       (cells.length
         ? '\n  cells: ' + cells.map((c) => (c.value === null ? '-' : c.value.toFixed(0))).join(',')
         : '') +
+      '\n\nCAP HISTORY (date cap Ah / ratio / soc):\n' +
+      (loadCapHistory()
+        .slice(-60)
+        .map((e) => `  ${e.d} ${e.cap ?? '-'} / ${e.ratio ?? '-'} / ${e.soc ?? '-'}`)
+        .join('\n') || '  (none)') +
       '\n\nRAW:\n' +
       rawRef.current.join('\n');
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);

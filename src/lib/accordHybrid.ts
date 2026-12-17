@@ -70,7 +70,11 @@ export const ACCORD_HYBRID_COMMANDS: AhCommand[] = [
       { id: 'CELL_MIN_SOC', name: 'เซลล์ SOC ต่ำสุด', bix: 600, len: 16, div: 100, unit: 'percent' },
       { id: 'AAT_CAB', name: 'อุณหภูมิในห้องโดยสาร', bix: 832, len: 8, sign: true, unit: 'celsius' },
       { id: 'AAT_OUT', name: 'อุณหภูมิภายนอก', bix: 840, len: 8, sign: true, unit: 'celsius' },
-      { id: 'HVB_CAP', name: 'ความจุแบตรวม', bix: 1336, len: 16, div: 100, unit: 'ampereHours' },
+      // OBDb's HVB_CAP (bix 1336) reads 0 on this car. Candidates found by comparing
+      // two drives (SOC 34%/+9 A vs 40%/-27 A): these 16-bit words did not move.
+      // UNCONFIRMED: 470 also appears in 2010 where OBDb calls it DC-DC temp 47.0 °C.
+      { id: 'CAP_CAND', name: 'ความจุแบต (ประมาณ, ยังไม่ยืนยัน)', bix: 752, len: 16, div: 100, unit: 'ampereHours' },
+      { id: 'RATIO_CAND', name: 'ค่าคงที่ 0x2710 (ยังไม่ทราบความหมาย)', bix: 1064, len: 16, div: 100, unit: 'percent' },
     ],
   },
   {
@@ -110,7 +114,6 @@ export const ACCORD_HYBRID_COMMANDS: AhCommand[] = [
     reqHeader: '18DBEFF1',
     pid: '2012',
     signals: [
-      { id: 'USABLE_CAP', name: 'ความจุใช้ได้', bix: 32, len: 8, unit: 'percent' },
       { id: 'SOC2', name: 'SOC', bix: 40, len: 8, unit: 'percent' },
       { id: 'CELL_MAX_SOC2', name: 'เซลล์ SOC สูงสุด', bix: 208, len: 16, div: 100, sign: true, unit: 'percent' },
     ],
