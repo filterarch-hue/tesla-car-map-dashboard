@@ -13,6 +13,9 @@ export interface GeoState {
   error: string | null;
 }
 
+/** Below this speed (km/h) GPS heading is noise, so the last good one is kept. */
+const MIN_HEADING_KMH = 4;
+
 const INITIAL: GeoState = {
   available: false,
   position: null,
@@ -43,21 +46,32 @@ export function useGeolocation(enabled = true): GeoState {
       }
       try {
         const id = await Geolocation.watchPosition(
-          { enableHighAccuracy: true, timeout: 10000 },
+          {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            // Android: without these the plugin asks for a fix only every
+            // `timeout` ms (10 s), which makes the map jump.
+            interval: 1000,
+            minimumUpdateInterval: 500,
+          },
           (pos, err) => {
             if (err || !pos) {
               setState((s) => ({ ...s, error: err?.message ?? 'no fix' }));
               return;
             }
             const { latitude, longitude, speed, heading } = pos.coords;
-            setState({
+            const speedKmh = speed != null && speed > 0 ? speed * 3.6 : 0;
+            const validHeading = heading != null && !Number.isNaN(heading);
+            setState((s) => ({
               available: true,
               position: { lat: latitude, lng: longitude },
-              speedKmh: speed != null && speed > 0 ? speed * 3.6 : 0,
+              speedKmh,
               heading:
-                heading != null && !Number.isNaN(heading) ? heading : null,
+                validHeading && (speedKmh >= MIN_HEADING_KMH || s.heading == null)
+                  ? heading
+                  : s.heading,
               error: null,
-            });
+            }));
           }
         );
         if (cancelled) Geolocation.clearWatch({ id });

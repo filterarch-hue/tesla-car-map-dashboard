@@ -26,3 +26,15 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Blurred panels over a moving map are re-blurred on every frame, which is slow
+   on the head unit. The panels are nearly opaque, so drop the blur there. */
+.map-live [class*='backdrop-blur'] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Without the blur, map labels would show through: make dark panels solid. */
+.map-live [class*='backdrop-blur'][class*='bg-zinc-9']:not(:active) {
+  background-color: rgb(20 20 23 / 0.96);
+}

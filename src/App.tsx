@@ -54,6 +54,7 @@ import {
   type LatLng,
   type ParsedRoute,
 } from './lib/maps';
+import type { Pose } from './lib/followCamera';
 import type {
   AppMode,
   MapDimension,
@@ -91,7 +92,8 @@ export default function App() {
   const [car3d, setCar3d] = useState(false);
   const [following, setFollowing] = useState(true);
   const [mapObj, setMapObj] = useState<google.maps.Map | null>(null);
-  const mapRef = useRef<google.maps.Map | null>(null);
+  const poseRef = useRef<Pose | null>(null);
+  const onUserPan = useCallback(() => setFollowing(false), []);
 
   const [directions, setDirections] =
     useState<google.maps.DirectionsResult | null>(null);
@@ -487,13 +489,15 @@ export default function App() {
   const toggleOrientation = () =>
     setOrientation((o) => (o === 'north' ? 'heading' : 'north'));
 
-  const recenter = () => {
-    setFollowing(true);
-    if (carPos) mapRef.current?.panTo(carPos);
-  };
+  // The follow camera in MapContainer takes over from here.
+  const recenter = () => setFollowing(true);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-black">
+    <div
+      className={`relative h-full w-full overflow-hidden bg-black ${
+        showMap ? 'map-live' : ''
+      }`}
+    >
       {showMap ? (
         <MapContainer
           dimension={dimension}
@@ -507,12 +511,10 @@ export default function App() {
           minimalLabels={isNav}
           chase={isNav}
           follow={following}
-          onUserPan={() => setFollowing(false)}
+          onUserPan={onUserPan}
           hideVehicleMarker={car3dActive}
-          onMapReady={(m) => {
-            mapRef.current = m;
-            setMapObj(m);
-          }}
+          onMapReady={setMapObj}
+          poseRef={poseRef}
         />
       ) : (
         /* Map hidden: a clean dark backdrop so the dashboard runs map-free. */
@@ -526,6 +528,7 @@ export default function App() {
           position={carPos}
           heading={heading}
           visible={car3dActive}
+          poseRef={poseRef}
         />
       )}
 

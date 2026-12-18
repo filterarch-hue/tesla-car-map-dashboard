@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { LatLng } from '../lib/maps';
+import type { Pose } from '../lib/followCamera';
 
 interface CarOverlay3DProps {
   map: google.maps.Map | null;
@@ -10,6 +11,8 @@ interface CarOverlay3DProps {
   /** Heading in degrees (0 = north), clockwise. */
   heading: number;
   visible: boolean;
+  /** Smoothed pose written by the follow camera; preferred over the raw fix. */
+  poseRef?: React.MutableRefObject<Pose | null>;
 }
 
 /**
@@ -149,6 +152,7 @@ export default function CarOverlay3D({
   position,
   heading,
   visible,
+  poseRef,
 }: CarOverlay3DProps) {
   const posRef = useRef<LatLng | null>(position);
   const headingRef = useRef(heading);
@@ -218,7 +222,7 @@ export default function CarOverlay3D({
     };
 
     overlay.onDraw = ({ transformer }) => {
-      const p = posRef.current;
+      const p = poseRef?.current?.pos ?? posRef.current;
       if (!p || !renderer || !scene || !camera) return;
       const matrix = transformer.fromLatLngAltitude({
         lat: p.lat,
@@ -231,7 +235,7 @@ export default function CarOverlay3D({
       const zoom = map.getZoom() ?? REF_ZOOM;
       const k = Math.min(6, Math.max(0.6, Math.pow(2, REF_ZOOM - zoom)));
       car.scale.setScalar(k);
-      car.rotation.z = -(headingRef.current * Math.PI) / 180;
+      car.rotation.z = -((poseRef?.current?.heading ?? headingRef.current) * Math.PI) / 180;
       renderer.render(scene, camera);
       renderer.resetState();
     };
@@ -244,7 +248,7 @@ export default function CarOverlay3D({
       renderer?.dispose();
       apiRef.current = null;
     };
-  }, [map, visible]);
+  }, [map, visible, poseRef]);
 
   // Re-render the overlay whenever the pose changes.
   useEffect(() => {

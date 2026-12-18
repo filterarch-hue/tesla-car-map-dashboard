@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Compass } from 'lucide-react';
 import {
   GoogleMap,
   useJsApiLoader,
   Polyline,
-  MarkerF,
   TrafficLayer,
 } from '@react-google-maps/api';
 import type { MapDimension, MapOrientation } from '../types';
 import type { LatLng } from '../lib/maps';
+import { PoseSmoother, type Pose } from '../lib/followCamera';
 
 /**
  * Google Maps JS API key from Vite env (VITE_GOOGLE_MAPS_API_KEY in .env.local).
@@ -46,11 +46,17 @@ interface MapContainerProps {
   onUserPan?: () => void;
   /** Called once the map instance is ready (so App can drive geocoding etc.). */
   onMapReady?: (map: google.maps.Map) => void;
+  /** Receives the smoothed vehicle pose every frame (read by the 3D car). */
+  poseRef?: React.MutableRefObject<Pose | null>;
 }
 
 /** Chase-cam camera parameters (driver-style perspective). */
 const CHASE_TILT = 60;
-const CHASE_ZOOM = 20;
+// 18 (was 20): shows further ahead and needs far fewer map tiles per km, so the
+// map streams less data and the head unit draws less.
+const CHASE_ZOOM = 18;
+/** Camera frame budget: an even 30 fps beats an uneven 40-60 on the head unit. */
+const FRAME_MS = 1000 / 30;
 
 // Stable libraries array (must not change identity between renders).
 const MAP_LIBRARIES: 'places'[] = ['places'];
@@ -110,12 +116,19 @@ function vehicleIcon(heading: number): google.maps.Symbol {
   };
 }
 
-// Route ribbon: fades from NEAR (opacity high, near the car) to FAR (low).
+// Route ribbon: one solid line. (It used to be 8 overlays rebuilt on every fix.)
 const RIBBON_COLOR = '#3b82f6';
 const RIBBON_WEIGHT = 14; // px — roughly the car's width
-const RIBBON_NEAR = 0.7;
-const RIBBON_FAR = 0.35;
-const RIBBON_SEGMENTS = 8;
+const RIBBON_OPACITY = 0.75;
+const RIBBON_OPTIONS: google.maps.PolylineOptions = {
+  strokeColor: RIBBON_COLOR,
+  strokeOpacity: RIBBON_OPACITY,
+  strokeWeight: RIBBON_WEIGHT,
+  clickable: false,
+  zIndex: 1,
+};
+/** Trim the driven part only once per this many route points. */
+const RIBBON_TRIM_STEP = 5;
 
 /** Nearest vertex index on the path to `p` (coarse Euclidean is fine here). */
 function nearestIndex(path: LatLng[], p: LatLng): number {
@@ -133,7 +146,7 @@ function nearestIndex(path: LatLng[], p: LatLng): number {
   return idx;
 }
 
-export default function MapContainer({
+function MapContainer({
   dimension,
   orientation,
   heading = 0,
@@ -149,11 +162,21 @@ export default function MapContainer({
   follow = true,
   onUserPan,
   onMapReady,
+  poseRef,
 }: MapContainerProps) {
   const mapRef = useRef<google.maps.Map | null>(null);
   const followRef = useRef(follow);
   followRef.current = follow;
   const [mapHeading, setMapHeading] = useState(0);
+  const [map, setMap] = useState<google.maps.Map | null>(null);
+  // Start-up values only. Passing live values as props made the library call
+  // setCenter/setOptions on every render, fighting the follow camera.
+  const initialCenter = useRef(center).current;
+  const smoother = useRef(new PoseSmoother()).current;
+  const puckRef = useRef<HTMLDivElement | null>(null);
+  const touchingRef = useRef(false);
+  const kickRef = useRef<() => void>(() => {});
+  const previewing = !!previewPaths && previewPaths.length > 0;
 
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',
@@ -170,6 +193,7 @@ export default function MapContainer({
   const onLoad = useCallback(
     (map: google.maps.Map) => {
       mapRef.current = map;
+      setMap(map);
       map.setTilt(tiltFor(dimension));
       map.setHeading(orientation === 'heading' ? heading : 0);
       // Dragging the map drops follow so the user can explore the route freely.
@@ -177,8 +201,9 @@ export default function MapContainer({
         if (followRef.current) onUserPan?.();
       });
       // Track rotation so we can show a "reset to north" compass.
+      // Whole degrees only: the follow camera turns the map many times a second.
       map.addListener('heading_changed', () =>
-        setMapHeading(map.getHeading() ?? 0)
+        setMapHeading(Math.round(map.getHeading() ?? 0))
       );
       onMapReady?.(map);
     },
@@ -189,13 +214,15 @@ export default function MapContainer({
 
   const onUnmount = useCallback(() => {
     mapRef.current = null;
+    setMap(null);
   }, []);
 
-  // 2D/3D toggle (chase mode uses a steeper tilt).
+  // 2D/3D toggle (chase mode uses a steeper tilt). The route preview is flat;
+  // leaving it restores the tilt.
   useEffect(() => {
-    mapRef.current?.setTilt(tiltFor(dimension));
+    if (!previewing) mapRef.current?.setTilt(tiltFor(dimension));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dimension, chase]);
+  }, [dimension, chase, previewing]);
 
   // Snap to chase zoom when entering navigation.
   useEffect(() => {
@@ -206,8 +233,9 @@ export default function MapContainer({
   // ignores runtime `styles`; this only takes effect on the raster fallback.
   // For vector maps, hide POIs in the Cloud console map style instead.
   useEffect(() => {
+    if (GOOGLE_MAPS_MAP_ID) return;
     mapRef.current?.setOptions({
-      styles: minimalLabels ? MINIMAL_STYLE : GOOGLE_MAPS_MAP_ID ? undefined : DARK_STYLE,
+      styles: minimalLabels ? MINIMAL_STYLE : DARK_STYLE,
     });
   }, [minimalLabels]);
 
@@ -220,19 +248,78 @@ export default function MapContainer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orientation]);
 
-  // Heading-up mode: follow the live vehicle heading continuously.
+  // Each GPS fix becomes a target for the smoother; the loop below glides to it.
   useEffect(() => {
-    if (orientation === 'heading') {
-      mapRef.current?.setHeading(heading);
-      setMapHeading(heading);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heading]);
+    if (!userLocation) return;
+    smoother.setTarget({ pos: userLocation, heading }, performance.now());
+    kickRef.current();
+  }, [userLocation, heading, smoother]);
 
-  // Keep the camera on the vehicle while following (zoom/tilt stay user-set).
+  // Follow camera: one moveCamera call per frame (centre and heading together).
+  // It runs only while there is movement left to show, then sleeps.
   useEffect(() => {
-    if (userLocation && follow) mapRef.current?.panTo(userLocation);
-  }, [userLocation, follow]);
+    if (!map) return;
+    const cameraOn = follow && !previewing;
+    const marker = new google.maps.Marker({
+      map: cameraOn || hideVehicleMarker ? null : map,
+      zIndex: 999,
+      clickable: false,
+    });
+    let raf = 0;
+    let last = 0;
+
+    const draw = (now: number) => {
+      const pose = smoother.at(now);
+      if (!pose) return;
+      if (poseRef) poseRef.current = pose;
+      if (cameraOn) {
+        // Leave the camera alone during a pinch; it glides back afterwards.
+        if (!touchingRef.current) {
+          map.moveCamera({
+            center: pose.pos,
+            ...(orientation === 'heading' ? { heading: pose.heading } : {}),
+          });
+        }
+        const puck = puckRef.current;
+        if (puck) {
+          const rel = pose.heading - (map.getHeading() ?? 0);
+          puck.style.transform = `perspective(600px) rotateX(${map.getTilt() ?? 0}deg) rotateZ(${rel}deg)`;
+        }
+      } else if (!hideVehicleMarker) {
+        marker.setPosition(pose.pos);
+        marker.setIcon(vehicleIcon(pose.heading - (map.getHeading() ?? 0)));
+      }
+    };
+
+    const frame = (now: number) => {
+      raf = 0;
+      const moving = smoother.moving(now);
+      // Small tolerance so 60 Hz screens land on every second frame.
+      if (!moving || now - last >= FRAME_MS - 4) {
+        last = now;
+        draw(now);
+      }
+      if (moving) raf = requestAnimationFrame(frame);
+    };
+    const kick = () => {
+      if (!raf) raf = requestAnimationFrame(frame);
+    };
+    kickRef.current = kick;
+    kick();
+    // Rotating or tilting by hand must also turn the car arrow.
+    const listeners = ['heading_changed', 'tilt_changed'].map((e) =>
+      map.addListener(e, () => {
+        if (!smoother.moving(performance.now())) draw(performance.now());
+      })
+    );
+
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      listeners.forEach((l) => l.remove());
+      marker.setMap(null);
+      kickRef.current = () => {};
+    };
+  }, [map, follow, previewing, orientation, hideVehicleMarker, smoother, poseRef]);
 
   // Fit the whole route into view while previewing alternatives.
   useEffect(() => {
@@ -244,26 +331,38 @@ export default function MapContainer({
     m.fitBounds(bounds, { top: 80, bottom: 260, left: 60, right: 60 });
   }, [previewPaths]);
 
-  // Build the route ribbon as fading segments from the car's position forward.
-  const ribbon = useMemo(() => {
-    if (!routeGeom || routeGeom.length < 2) return [];
-    const start = userLocation ? nearestIndex(routeGeom, userLocation) : 0;
-    const ahead = routeGeom.slice(start);
-    if (ahead.length < 2) return [];
-    const per = Math.ceil((ahead.length - 1) / RIBBON_SEGMENTS);
-    const segs: { path: LatLng[]; opacity: number }[] = [];
-    for (let s = 0; s < RIBBON_SEGMENTS; s++) {
-      const a = s * per;
-      const b = Math.min(a + per, ahead.length - 1);
-      if (a >= b) break;
-      const t = RIBBON_SEGMENTS > 1 ? s / (RIBBON_SEGMENTS - 1) : 0;
-      segs.push({
-        path: ahead.slice(a, b + 1),
-        opacity: RIBBON_NEAR + (RIBBON_FAR - RIBBON_NEAR) * t,
-      });
-    }
-    return segs;
+  // Where the remaining route starts, in coarse steps so the line is rebuilt
+  // rarely instead of on every fix.
+  const ribbonStart = useMemo(() => {
+    if (!routeGeom || routeGeom.length < 2 || !userLocation) return 0;
+    const i = nearestIndex(routeGeom, userLocation);
+    return Math.floor(i / RIBBON_TRIM_STEP) * RIBBON_TRIM_STEP;
   }, [routeGeom, userLocation]);
+  const ribbon = useMemo(
+    () => (routeGeom ?? []).slice(ribbonStart),
+    [routeGeom, ribbonStart]
+  );
+
+  // Stable object: a new one per render made the library re-apply tilt/heading.
+  const mapOptions = useMemo<google.maps.MapOptions>(
+    () => ({
+      disableDefaultUI: true,
+      clickableIcons: false,
+      keyboardShortcuts: false,
+      gestureHandling: 'greedy',
+      isFractionalZoomEnabled: true,
+      // Vector map (Map ID) + dark color scheme, or raster fallback + dark style.
+      ...(GOOGLE_MAPS_MAP_ID
+        ? {
+            mapId: GOOGLE_MAPS_MAP_ID,
+            colorScheme: isLoaded ? google.maps.ColorScheme.DARK : undefined,
+          }
+        : { styles: DARK_STYLE }),
+    }),
+    // The Maps script must be loaded before google.maps is read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isLoaded]
+  );
 
   if (!isLoaded) {
     return (
@@ -276,25 +375,11 @@ export default function MapContainer({
   const mapNode = (
     <GoogleMap
       mapContainerStyle={CONTAINER_STYLE}
-      center={center}
+      center={initialCenter}
       zoom={zoom}
       onLoad={onLoad}
       onUnmount={onUnmount}
-      options={{
-        disableDefaultUI: true,
-        clickableIcons: false,
-        keyboardShortcuts: false,
-        gestureHandling: 'greedy',
-        tilt: dimension === '3D' ? 45 : 0,
-        heading: orientation === 'heading' ? heading : 0,
-        // Vector map (Map ID) + dark color scheme, or raster fallback + dark style.
-        ...(GOOGLE_MAPS_MAP_ID
-          ? {
-              mapId: GOOGLE_MAPS_MAP_ID,
-              colorScheme: google.maps.ColorScheme.DARK,
-            }
-          : { styles: DARK_STYLE }),
-      }}
+      options={mapOptions}
     >
       {traffic && <TrafficLayer />}
       {previewPaths?.map((r, i) => (
@@ -310,32 +395,48 @@ export default function MapContainer({
           }}
         />
       ))}
-      {ribbon.map((seg, i) => (
-        <Polyline
-          key={i}
-          path={seg.path}
-          options={{
-            strokeColor: RIBBON_COLOR,
-            strokeOpacity: seg.opacity,
-            strokeWeight: RIBBON_WEIGHT,
-            clickable: false,
-            zIndex: 1,
-          }}
-        />
-      ))}
-      {userLocation && !hideVehicleMarker && (
-        <MarkerF
-          position={userLocation}
-          icon={vehicleIcon(heading)}
-          zIndex={999}
-        />
+      {ribbon.length > 1 && (
+        <Polyline path={ribbon} options={RIBBON_OPTIONS} />
       )}
     </GoogleMap>
   );
 
   return (
     <>
-      {mapNode}
+      <div
+        className="absolute inset-0"
+        onTouchStart={() => {
+          touchingRef.current = true;
+        }}
+        onTouchEnd={(e) => {
+          if (e.touches.length === 0) {
+            touchingRef.current = false;
+            kickRef.current();
+          }
+        }}
+        onTouchCancel={() => {
+          touchingRef.current = false;
+          kickRef.current();
+        }}
+      >
+        {mapNode}
+      </div>
+      {/* While following, the car never leaves the screen centre, so it is a
+          plain element that costs the map nothing. */}
+      {follow && !previewing && !hideVehicleMarker && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div ref={puckRef} style={{ width: 48, height: 48 }}>
+            <svg viewBox="-16 -16 32 32" width="48" height="48">
+              <path
+                d="M 0,-14 L 9,11 L 0,5 L -9,11 Z"
+                fill="#2563eb"
+                stroke="#ffffff"
+                strokeWidth="1.5"
+              />
+            </svg>
+          </div>
+        </div>
+      )}
       {/* Compass: appears only when the map is rotated (normal mode); tap to
           reset to north — like a real map app. */}
       {!chase && Math.abs(((mapHeading + 180) % 360) - 180) > 1 && (
@@ -354,3 +455,6 @@ export default function MapContainer({
     </>
   );
 }
+
+/** Memoised: OBD readings re-render App several times a second. */
+export default memo(MapContainer);
