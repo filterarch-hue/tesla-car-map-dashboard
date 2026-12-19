@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CarWatch, emptyWatch, type CarEvent, type CarSample, type WatchState } from '../lib/carWatch';
 import { CarCloud, load, save, type CloudReport } from '../lib/carCloud';
 import type { HealthReading } from './useHealthMonitor';
+import type { GeoState } from './useGeolocation';
 
 const WATCH_KEY = 'navidash.watch';
 const EVENTS_KEY = 'navidash.events';
@@ -29,13 +30,14 @@ export interface CarCloudApi {
 }
 
 /** Checks every fresh reading in the car, queues readings, and syncs when online. */
-export function useCarCloud(reading: HealthReading | null): CarCloudApi {
+export function useCarCloud(reading: HealthReading | null, gps: GeoState, simulating: boolean): CarCloudApi {
   const [core] = useState(() => ({
     cloud: new CarCloud(),
     watch: new CarWatch(load<WatchState>(WATCH_KEY, emptyWatch())),
     recent: [] as CarSample[],
     lastQueued: 0,
     lastEvent: 0,
+    lastLocation: 0,
   }));
   const [alerts, setAlerts] = useState<CarEvent[]>([]);
   const [events, setEvents] = useState<CarEvent[]>(() => load<CarEvent[]>(EVENTS_KEY, []));
@@ -47,6 +49,18 @@ export function useCarCloud(reading: HealthReading | null): CarCloudApi {
     await core.cloud.sync();
     redraw((n) => n + 1);
   }, [core]);
+
+  useEffect(() => {
+    const { position, timestamp, accuracy } = gps;
+    if (simulating || gps.error || !position || timestamp == null || !core.cloud.paired ||
+        !Number.isFinite(timestamp) || Date.now() - timestamp > 30_000 || timestamp > Date.now() ||
+        !Number.isFinite(position.lat) || Math.abs(position.lat) > 90 ||
+        !Number.isFinite(position.lng) || Math.abs(position.lng) > 180 ||
+        (accuracy != null && (!Number.isFinite(accuracy) || accuracy < 0)) ||
+        timestamp - core.lastLocation < NORMAL_GAP_MS) return;
+    core.lastLocation = timestamp;
+    core.cloud.addLocation({ t: Math.round(timestamp), lat: position.lat, lng: position.lng, accuracy });
+  }, [gps, simulating, core]);
 
   useEffect(() => {
     if (!reading) return;

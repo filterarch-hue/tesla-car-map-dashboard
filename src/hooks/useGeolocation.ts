@@ -6,6 +6,8 @@ export interface GeoState {
   /** True once we've received at least one real fix. */
   available: boolean;
   position: LatLng | null;
+  timestamp: number | null;
+  accuracy: number | null;
   /** Ground speed in km/h (0 when the device reports null). */
   speedKmh: number;
   /** Heading in degrees (0 = north); null when unknown. */
@@ -19,6 +21,8 @@ const MIN_HEADING_KMH = 4;
 const INITIAL: GeoState = {
   available: false,
   position: null,
+  timestamp: null,
+  accuracy: null,
   speedKmh: 0,
   heading: null,
   error: null,
@@ -65,6 +69,8 @@ export function useGeolocation(enabled = true): GeoState {
             setState((s) => ({
               available: true,
               position: { lat: latitude, lng: longitude },
+              timestamp: pos.timestamp,
+              accuracy: pos.coords.accuracy,
               speedKmh,
               heading:
                 validHeading && (speedKmh >= MIN_HEADING_KMH || s.heading == null)

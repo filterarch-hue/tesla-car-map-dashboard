@@ -151,7 +151,7 @@ function Pairing({ cloud, onDone }: { cloud: CarCloudApi; onDone: () => void }) 
           {err}
         </p>
         <p className="text-sm text-zinc-400">
-          ส่งเฉพาะค่าสุขภาพรถ ไม่ส่งตำแหน่ง{cloud.waiting ? ` · รอส่ง ${cloud.waiting} รายการ` : ''}
+          ส่งค่าสุขภาพและตำแหน่งรถ ประวัติตำแหน่งบนคลาวด์เก็บ 7 วัน{cloud.waiting ? ` · รอส่ง ${cloud.waiting} รายการ` : ''}
         </p>
       </div>
       <div className="grid grid-cols-3 gap-2">

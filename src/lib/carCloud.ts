@@ -1,6 +1,5 @@
 /**
- * Upload queue + report inbox for the NaviDash cloud. Sends health values only:
- * never position, VIN or device names. The box gets its own write token by
+ * Upload queue + report inbox for the NaviDash cloud. The box gets its own write token by
  * pairing with a one-time code, so no key is built into the (public) APK.
  */
 import type { CarEvent, CarSample } from './carWatch';
@@ -14,8 +13,16 @@ const K = {
 };
 /** About two days of driving at one reading a minute; well inside localStorage. */
 const MAX_SAMPLES = 3000;
+const MAX_LOCATIONS = 7 * 24 * 60;
+const LOCATION_AGE_MS = 7 * 24 * 60 * 60_000;
 const BATCH = 500;
 
+export interface CloudLocation {
+  t: number;
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+}
 export interface CloudReport {
   id: number;
   t: number;
@@ -29,6 +36,7 @@ export interface CloudReport {
 interface Queue {
   samples: CarSample[];
   events: CarEvent[];
+  locations?: CloudLocation[];
 }
 
 export function load<T>(key: string, fallback: T): T {
@@ -59,7 +67,7 @@ export class CarCloud {
     return !!this.token;
   }
   get waiting(): number {
-    return this.q.samples.length + this.q.events.length;
+    return this.q.samples.length + this.q.events.length + (this.q.locations?.length ?? 0);
   }
   get unseen(): number {
     return this.reports.filter((r) => r.id > this.seen).length;
@@ -73,6 +81,12 @@ export class CarCloud {
     this.q.samples.push(...samples.filter((s) => !have.has(s.t)));
     if (this.q.samples.length > MAX_SAMPLES) this.q.samples.splice(0, this.q.samples.length - MAX_SAMPLES);
     this.q.events = [...this.q.events, ...events].slice(-200);
+    save(K.queue, this.q);
+  }
+  addLocation(location: CloudLocation): void {
+    if (!this.token) return;
+    const now = Date.now();
+    this.q.locations = [...(this.q.locations ?? []).filter((p) => p.t > now - LOCATION_AGE_MS), location].slice(-MAX_LOCATIONS);
     save(K.queue, this.q);
   }
 
@@ -98,10 +112,13 @@ export class CarCloud {
     try {
       let more = true;
       while (more) {
+        this.q.locations = (this.q.locations ?? []).filter((p) => p.t > Date.now() - LOCATION_AGE_MS);
+        save(K.queue, this.q);
         const samples = this.q.samples.slice(0, BATCH);
         const events = this.q.events.slice(0, 50);
+        const locations = this.q.locations.slice(0, BATCH);
         const reportsSince = this.reports.reduce((m, r) => Math.max(m, r.id), 0);
-        const r = await post('/ingest', this.token, { samples, events, reportsSince });
+        const r = await post('/ingest', this.token, { samples, events, locations, reportsSince });
         if (r.status === 401) {
           this.token = null;
           localStorage.removeItem(K.token);
@@ -109,12 +126,15 @@ export class CarCloud {
           return;
         }
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        const data = (await r.json()) as { reports?: CloudReport[] };
+        const data = (await r.json()) as { reports?: CloudReport[]; locationAcknowledged?: number[] };
         const sentS = new Set(samples.map((s) => s.t));
         const sentE = new Set(events.map((e) => e.id));
+        const sentL = new Set(data.locationAcknowledged ?? []);
         this.q.samples = this.q.samples.filter((s) => !sentS.has(s.t));
         this.q.events = this.q.events.filter((e) => !sentE.has(e.id));
+        this.q.locations = this.q.locations.filter((p) => !sentL.has(p.t));
         save(K.queue, this.q);
+        if (locations.some((p) => !sentL.has(p.t))) throw new Error('location not acknowledged');
         if (data.reports?.length) {
           const ids = new Set(data.reports.map((x) => x.id));
           this.reports = [...data.reports, ...this.reports.filter((x) => !ids.has(x.id))].sort((a, b) => b.id - a.id).slice(0, 60);
@@ -122,7 +142,7 @@ export class CarCloud {
         }
         this.lastOk = Date.now();
         this.error = null;
-        more = samples.length === BATCH || events.length === 50;
+        more = samples.length === BATCH || events.length === 50 || locations.length === BATCH;
       }
     } catch {
       this.error = 'ยังส่งขึ้นคลาวด์ไม่ได้';

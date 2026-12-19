@@ -32,6 +32,16 @@ Plugins: `@capacitor/geolocation`, `@capacitor-community/keep-awake`, `@capacito
 App behaviours: long-press a **home/work** tile to save the current spot; an
 interrupted route auto-resumes after a restart (persisted to `localStorage`).
 
+## Cloud location history
+
+When the car is paired, fresh GPS fixes are queued about once per minute and
+uploaded with the health data. Simulated positions are not uploaded. The cloud
+keeps location points separately from health readings and schedules their
+deletion after seven days; `car_locations` is available only through the
+authenticated owner MCP interface. Old offline points are discarded rather
+than uploaded after seven days. The cloud does not include these points in its
+health analysis or LINE alerts.
+
 ## Setup
 
 ```bash

@@ -387,7 +387,7 @@ export default function App() {
   const obdReady = obd.status.state === 'ready';
   const health = useHealthMonitor(obd, obdReady && !mode22Open && !obdOpen, mode === 'navigation');
   // In-car warnings (offline too), upload and cloud summaries.
-  const carCloud = useCarCloud(health.reading);
+  const carCloud = useCarCloud(health.reading, gps, simulating);
   const { dismissAlert } = carCloud;
   const alertOpen = !!carCloud.alert;
 
