@@ -1,0 +1,148 @@
+/**
+ * Upload queue + report inbox for the NaviDash cloud. Sends health values only:
+ * never position, VIN or device names. The box gets its own write token by
+ * pairing with a one-time code, so no key is built into the (public) APK.
+ */
+import type { CarEvent, CarSample } from './carWatch';
+
+const BASE = 'https://navidash-cloud.rmuti-arch.workers.dev';
+const K = {
+  token: 'navidash.cloud.token',
+  queue: 'navidash.cloud.queue',
+  reports: 'navidash.cloud.reports',
+  seen: 'navidash.cloud.seen',
+};
+/** About two days of driving at one reading a minute; well inside localStorage. */
+const MAX_SAMPLES = 3000;
+const BATCH = 500;
+
+export interface CloudReport {
+  id: number;
+  t: number;
+  kind: 'event' | 'daily';
+  level: 'info' | 'warn' | 'bad';
+  title: string;
+  body: string;
+  ai: boolean;
+  eventId: string | null;
+}
+interface Queue {
+  samples: CarSample[];
+  events: CarEvent[];
+}
+
+export function load<T>(key: string, fallback: T): T {
+  try {
+    return (JSON.parse(localStorage.getItem(key) || 'null') as T) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+export function save(key: string, v: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    /* storage full: the in-memory copy still works */
+  }
+}
+
+export class CarCloud {
+  private q = load<Queue>(K.queue, { samples: [], events: [] });
+  private token = load<string | null>(K.token, null);
+  private busy = false;
+  reports = load<CloudReport[]>(K.reports, []);
+  private seen = load<number>(K.seen, 0);
+  lastOk: number | null = null;
+  error: string | null = null;
+
+  get paired(): boolean {
+    return !!this.token;
+  }
+  get waiting(): number {
+    return this.q.samples.length + this.q.events.length;
+  }
+  get unseen(): number {
+    return this.reports.filter((r) => r.id > this.seen).length;
+  }
+  markSeen(): void {
+    this.seen = this.reports.reduce((m, r) => Math.max(m, r.id), this.seen);
+    save(K.seen, this.seen);
+  }
+  add(samples: CarSample[], events: CarEvent[] = []): void {
+    const have = new Set(this.q.samples.map((s) => s.t));
+    this.q.samples.push(...samples.filter((s) => !have.has(s.t)));
+    if (this.q.samples.length > MAX_SAMPLES) this.q.samples.splice(0, this.q.samples.length - MAX_SAMPLES);
+    this.q.events = [...this.q.events, ...events].slice(-200);
+    save(K.queue, this.q);
+  }
+
+  /** Returns a message for the driver when it failed, null when paired. */
+  async pair(code: string): Promise<string | null> {
+    try {
+      const r = await post('/pair', null, { code });
+      if (!r.ok) return r.status === 403 ? 'รหัสไม่ถูกต้องหรือหมดอายุ' : 'เชื่อมต่อไม่สำเร็จ ลองอีกครั้ง';
+      const { token } = (await r.json()) as { token: string };
+      this.token = token;
+      save(K.token, token);
+      this.error = null;
+      return null;
+    } catch {
+      return 'ต่อคลาวด์ไม่ได้ ตรวจเน็ตของรถ';
+    }
+  }
+
+  /** Sends what is queued and fetches new reports. Keeps the queue on any failure. */
+  async sync(): Promise<void> {
+    if (!this.token || this.busy) return;
+    this.busy = true;
+    try {
+      let more = true;
+      while (more) {
+        const samples = this.q.samples.slice(0, BATCH);
+        const events = this.q.events.slice(0, 50);
+        const reportsSince = this.reports.reduce((m, r) => Math.max(m, r.id), 0);
+        const r = await post('/ingest', this.token, { samples, events, reportsSince });
+        if (r.status === 401) {
+          this.token = null;
+          localStorage.removeItem(K.token);
+          this.error = null;
+          return;
+        }
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const data = (await r.json()) as { reports?: CloudReport[] };
+        const sentS = new Set(samples.map((s) => s.t));
+        const sentE = new Set(events.map((e) => e.id));
+        this.q.samples = this.q.samples.filter((s) => !sentS.has(s.t));
+        this.q.events = this.q.events.filter((e) => !sentE.has(e.id));
+        save(K.queue, this.q);
+        if (data.reports?.length) {
+          const ids = new Set(data.reports.map((x) => x.id));
+          this.reports = [...data.reports, ...this.reports.filter((x) => !ids.has(x.id))].sort((a, b) => b.id - a.id).slice(0, 60);
+          save(K.reports, this.reports);
+        }
+        this.lastOk = Date.now();
+        this.error = null;
+        more = samples.length === BATCH || events.length === 50;
+      }
+    } catch {
+      this.error = 'ยังส่งขึ้นคลาวด์ไม่ได้';
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+async function post(path: string, token: string | null, body: unknown): Promise<Response> {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), 25_000);
+  try {
+    return await fetch(BASE + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+      signal: c.signal,
+    });
+  } finally {
+    clearTimeout(t);
+  }
+}

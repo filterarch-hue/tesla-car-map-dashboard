@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Settings, Bluetooth, Box, Square, RefreshCw, Map, MapPinned, HeartPulse, House } from 'lucide-react';
+import { Settings, Bluetooth, Box, Square, RefreshCw, Map, MapPinned, HeartPulse, House, ClipboardList } from 'lucide-react';
 import type { MapDimension } from '../types';
 import type { HomeScreen } from '../lib/storage';
 
@@ -13,6 +13,8 @@ interface SettingsMenuProps {
   onToggleDimension: () => void;
   onOpenObd: () => void;
   onOpenHealth: () => void;
+  onOpenReport: () => void;
+  reportUnseen: boolean;
   onCheckUpdate: () => void;
   updateAvailable: boolean;
   appVersion: string;
@@ -30,6 +32,8 @@ export default function SettingsMenu({
   onToggleDimension,
   onOpenObd,
   onOpenHealth,
+  onOpenReport,
+  reportUnseen,
   onCheckUpdate,
   updateAvailable,
   appVersion,
@@ -61,6 +65,17 @@ export default function SettingsMenu({
           >
             <HeartPulse className="h-5 w-5 text-emerald-400" />
             <span className="text-sm font-medium text-zinc-100">สุขภาพรถ</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setOpen(false);
+              onOpenReport();
+            }}
+            className="flex min-h-touch items-center gap-3 rounded-xl px-3 active:bg-zinc-800"
+          >
+            <ClipboardList className={`h-5 w-5 ${reportUnseen ? 'text-amber-400' : 'text-zinc-300'}`} />
+            <span className="text-sm font-medium text-zinc-100">สรุปสุขภาพรถ</span>
           </button>
 
           <button

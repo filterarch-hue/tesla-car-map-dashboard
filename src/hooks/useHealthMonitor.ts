@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ObdApi } from './useObd';
 import { ACCORD_HYBRID_COMMANDS, ahInit, ahRead } from '../lib/accordHybrid';
-import { STD_PIDS, readStdBytes, scanSupported, stdInit } from '../lib/stdPids';
+import { STD_PIDS, readMonitorStatus, readStdBytes, scanSupported, stdInit } from '../lib/stdPids';
+import { parseDtcs, type CarSample } from '../lib/carWatch';
 
 /** The 202A command carries SOC, pack V, current, cell SOC + temps in one read. */
 const BATTERY_CMD = ACCORD_HYBRID_COMMANDS.find((c) => c.pid === '202A')!;
@@ -52,6 +53,17 @@ const HEALTH_PIDS = ['01', '05', '5C', '06', '07', '2F', '5E', '42', '5B', '0C']
 /** One full health cycle every ~10 s. Each cycle briefly pauses the Mode 01
  *  gauge poll (one shared ELM327 request slot), so keep it relaxed. */
 const INTERVAL_MS = 10000;
+/** While navigating only the safety values are read, on the gauge link as it is
+ *  (no ELM327 re-init), so the speedometer pauses well under a second. */
+const NAV_PIDS = [['01', ''], ['05', 'coolantC'], ['42', 'ecuV'], ['0C', 'rpm']] as const;
+const NAV_INTERVAL_MS = 15000;
+/** Slow-changing extras for the cloud trend, about once a minute. */
+const EXTRA_PIDS = [['3C', 'catC'], ['2D', 'egrErrPct'], ['15', 'rearO2V'], ['04', 'loadPct']] as const;
+/** Paired sensors: bit flags, then sensor 1 and 2 (°C + 40). Sensor 1 coolant is already PID 05. */
+const PAIR_PIDS = [['67', null, 'coolant2C'], ['68', 'intakeC', 'intake2C']] as const;
+const EXTRA_MS = 60000;
+/** Re-read the stored codes this often while the car reports any. */
+const DTC_MS = 10 * 60000;
 /** Let the ELM327 handshake settle before the first read. */
 const FIRST_DELAY_MS = 1500;
 
@@ -98,7 +110,15 @@ export interface HealthSnapshot {
   capAt: number | null;
 }
 
+/** Only what was really read in one cycle (no carried-over values). */
+export interface HealthReading {
+  sample: CarSample;
+  /** Trouble codes, when they were read in this cycle. */
+  codes?: string[];
+}
+
 export interface HealthMonitor {
+  reading: HealthReading | null;
   snapshot: HealthSnapshot | null;
   busy: boolean;
   error: string | null;
@@ -120,10 +140,15 @@ function decodeStd(pid: string, resp: string): number | null {
  * fail to read keep their last good value, so a single dropped reply never
  * blanks the screen.
  *
- * Pass `enabled=false` (navigation, or a manual OBD panel open) to stop and
- * leave the request channel free.
+ * Pass `enabled=false` (a manual OBD panel open) to stop and leave the request
+ * channel free. With `nav` only the safety values are read.
  */
-export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
+export function useHealthMonitor(obd: ObdApi, enabled: boolean, nav = false): HealthMonitor {
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  const extraAtRef = useRef(0);
+  const dtcRef = useRef({ at: 0, count: -1 });
+  const [reading, setReading] = useState<HealthReading | null>(null);
   const [snapshot, setSnapshot] = useState<HealthSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -145,6 +170,57 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
 
+    /** Publish this cycle's own values for the watch rules and the cloud. */
+    const publish = (values: Record<string, number | boolean | null | undefined>, codes?: string[]) => {
+      const sample: CarSample = { t: Date.now() };
+      for (const [k, x] of Object.entries(values)) {
+        if (typeof x === 'boolean') sample[k] = x ? 1 : 0;
+        else if (typeof x === 'number' && Number.isFinite(x)) sample[k] = x;
+      }
+      if (Object.keys(sample).length > 1) setReading({ sample, codes });
+    };
+    /** Stored codes (Mode 03), only when the count changed or the list is old. */
+    const readCodes = async (count: number): Promise<string[] | undefined> => {
+      const d = dtcRef.current;
+      if (count === d.count && (count === 0 || Date.now() - d.at < DTC_MS)) return undefined;
+      dtcRef.current = { at: Date.now(), count };
+      return count === 0 ? [] : parseDtcs(await obdRef.current.raw('03', 4000)) ?? undefined;
+    };
+
+    const readNav = async () => {
+      const o = obdRef.current;
+      if (runningRef.current || cancelled || !o.isConnected()) return;
+      runningRef.current = true;
+      try {
+        o.pausePolling();
+        const got: Record<string, number | boolean> = {};
+        let codes: string[] | undefined;
+        for (const [pid, key] of NAV_PIDS) {
+          if (cancelled || !o.isConnected()) break;
+          const resp = await o.raw('01' + pid, 1500);
+          if (!key) {
+            const m = readMonitorStatus(resp);
+            if (!m) continue;
+            Object.assign(got, m);
+            codes = await readCodes(m.dtcCount);
+          } else {
+            const v = decodeStd(pid, resp);
+            if (v !== null) got[key] = v;
+          }
+        }
+        if (!cancelled && Object.keys(got).length) {
+          const now = Date.now();
+          setSnapshot((prev) => (prev ? { ...prev, ...got, at: now, stdAt: now } : prev));
+          publish({ ...got, speedKmh: o.reading.speedKmh }, codes);
+        }
+      } catch {
+        /* next cycle tries again */
+      } finally {
+        if (obdRef.current.isConnected()) obdRef.current.resumePolling();
+        runningRef.current = false;
+      }
+    };
+
     const readOnce = async () => {
       const o = obdRef.current;
       if (runningRef.current || cancelled || !o.isConnected()) return;
@@ -154,6 +230,8 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
       let gotStd = false;
       let gotHv = false;
       let gotCap = false;
+      const extra: Record<string, number | null> = {};
+      let codes: string[] | undefined;
       try {
         o.pausePolling();
 
@@ -169,11 +247,12 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
           if (sup && !sup.has(pid)) continue;
           const resp = await o.raw('01' + pid, 2500);
           if (pid === '01') {
-            const b = readStdBytes('01', resp);
-            if (b && b.length) {
-              fresh.mil = (b[0] & 0x80) !== 0;
-              fresh.dtcCount = b[0] & 0x7f;
+            const m = readMonitorStatus(resp);
+            if (m) {
+              fresh.mil = m.mil;
+              fresh.dtcCount = m.dtcCount;
               gotStd = true;
+              codes = await readCodes(m.dtcCount);
             }
             continue;
           }
@@ -190,6 +269,20 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
             case '42': fresh.ecuV = v; break;
             case '5B': fresh.hvLifePct = v; break;
             case '0C': fresh.rpm = v; break;
+          }
+        }
+
+        if (sup && Date.now() - extraAtRef.current > EXTRA_MS) {
+          extraAtRef.current = Date.now();
+          for (const [pid, key] of EXTRA_PIDS) {
+            if (cancelled || !o.isConnected()) break;
+            if (sup.has(pid)) extra[key] = decodeStd(pid, await o.raw('01' + pid, 2000));
+          }
+          for (const [pid, first, second] of PAIR_PIDS) {
+            if (cancelled || !o.isConnected()) break;
+            const b = sup.has(pid) ? readStdBytes(pid, await o.raw('01' + pid, 2000)) : null;
+            if (b && first && b[0] & 1 && b.length > 1) extra[first] = b[1] - 40;
+            if (b && b[0] & 2 && b.length > 2) extra[second] = b[2] - 40;
           }
         }
 
@@ -227,6 +320,8 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
 
         if (!cancelled && (gotStd || gotHv || gotCap)) {
           const now = Date.now();
+          // The cloud keeps only the fields it knows, so unconfirmed ones are dropped there.
+          publish({ ...fresh, ...extra, speedKmh: o.reading.speedKmh }, codes);
           setSnapshot((prev) => {
             const pick = <K extends keyof Partial0>(k: K) =>
               (fresh[k] ?? prev?.[k] ?? null) as HealthSnapshot[K];
@@ -288,8 +383,8 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
     };
 
     const loop = async () => {
-      await readOnce();
-      if (!cancelled) timer = setTimeout(loop, INTERVAL_MS);
+      await (navRef.current ? readNav() : readOnce());
+      if (!cancelled) timer = setTimeout(loop, navRef.current ? NAV_INTERVAL_MS : INTERVAL_MS);
     };
     timer = setTimeout(loop, FIRST_DELAY_MS);
 
@@ -299,5 +394,5 @@ export function useHealthMonitor(obd: ObdApi, enabled: boolean): HealthMonitor {
     };
   }, [enabled]);
 
-  return { snapshot, busy, error };
+  return { snapshot, busy, error, reading };
 }

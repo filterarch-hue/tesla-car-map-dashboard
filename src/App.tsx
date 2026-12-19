@@ -8,6 +8,8 @@ import {
   Map as MapIcon,
   Bluetooth,
   HeartPulse,
+  ClipboardList,
+  ThermometerSun,
 } from 'lucide-react';
 import MapContainer from './components/MapContainer';
 import RightSidebar from './components/RightSidebar';
@@ -24,9 +26,12 @@ import ObdDebugPanel from './components/ObdDebugPanel';
 import Mode22Panel from './components/Mode22Panel';
 import BatteryCard from './components/BatteryCard';
 import UpdateBanner from './components/UpdateBanner';
+import CarAlert from './components/CarAlert';
+import CarReportScreen from './components/CarReportScreen';
 import { useGeolocation } from './hooks/useGeolocation';
 import { useObd } from './hooks/useObd';
 import { useHealthMonitor } from './hooks/useHealthMonitor';
+import { useCarCloud } from './hooks/useCarCloud';
 import { useMode22 } from './hooks/useMode22';
 import { useOta } from './hooks/useOta';
 import { useWakeLock } from './hooks/useWakeLock';
@@ -120,6 +125,7 @@ export default function App() {
   // Car health is the home screen by default (setting in the gear menu).
   const [home, setHome] = useState<HomeScreen>(() => loadHome());
   const [healthOpen, setHealthOpen] = useState(() => loadHome() === 'health');
+  const [reportOpen, setReportOpen] = useState(false);
   // Mount the health iframe lazily, then keep it alive so its intro/state and
   // the data feed survive switching to the map and back.
   const [healthMounted, setHealthMounted] = useState(() => loadHome() === 'health');
@@ -375,11 +381,23 @@ export default function App() {
     if (dest) directStart(dest);
   }, [mapObj, directStart]);
 
+  // Background health reader (standard PIDs + hybrid block). Feeds both the
+  // health screen and the battery card. While navigating it reads only the
+  // safety values; it stops while a manual OBD panel owns the channel.
+  const obdReady = obd.status.state === 'ready';
+  const health = useHealthMonitor(obd, obdReady && !mode22Open && !obdOpen, mode === 'navigation');
+  // In-car warnings (offline too), upload and cloud summaries.
+  const carCloud = useCarCloud(health.reading);
+  const { dismissAlert } = carCloud;
+  const alertOpen = !!carCloud.alert;
+
   // Steering-wheel / hardware keys, forwarded by the Android wrapper.
   useEffect(() => {
     window.onCarKey = (action) => {
       if (action === 'back') {
-        if (healthOpen) setHealthOpen(false);
+        if (alertOpen) dismissAlert();
+        else if (reportOpen) setReportOpen(false);
+        else if (healthOpen) setHealthOpen(false);
         else if (mode22Open) void closeMode22();
         else if (obdOpen) setObdOpen(false);
         else if (searchOpen) setSearchOpen(false);
@@ -390,7 +408,7 @@ export default function App() {
     return () => {
       delete window.onCarKey;
     };
-  }, [searchOpen, obdOpen, mode22Open, healthOpen, closeMode22, mode, cancelRoute]);
+  }, [searchOpen, obdOpen, mode22Open, healthOpen, closeMode22, mode, cancelRoute, reportOpen, alertOpen, dismissAlert]);
 
   // Lock to landscape on the head unit (best-effort; native enforces it too).
   useEffect(() => {
@@ -453,12 +471,6 @@ export default function App() {
       saveHome(next);
       return next;
     });
-
-  // Background health reader (standard PIDs + hybrid block). Feeds both the
-  // health screen and the battery card; paused during navigation (speed comes
-  // from the gauge poll) and while a manual OBD panel owns the channel.
-  const obdReady = obd.status.state === 'ready';
-  const health = useHealthMonitor(obd, obdReady && !isNav && !mode22Open && !obdOpen);
 
   // Push the latest snapshot + link state into the health iframe.
   const postHealth = useCallback(() => {
@@ -663,6 +675,8 @@ export default function App() {
             onToggleDimension={toggleDimension}
             onOpenObd={() => setObdOpen(true)}
             onOpenHealth={() => setHealthOpen(true)}
+            onOpenReport={() => setReportOpen(true)}
+            reportUnseen={carCloud.unseen > 0}
             onCheckUpdate={ota.recheck}
             updateAvailable={ota.phase === 'available'}
             appVersion={ota.current || __APP_VERSION__}
@@ -732,6 +746,14 @@ export default function App() {
                 }`}
               />
             </button>
+            <button
+              onClick={() => setReportOpen(true)}
+              className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-black/55 text-zinc-200 shadow-panel backdrop-blur-md active:bg-white/10"
+              aria-label={carCloud.unseen ? 'สรุปสุขภาพรถ มีเรื่องใหม่' : 'สรุปสุขภาพรถ'}
+            >
+              <ClipboardList className="h-5 w-5" />
+              {carCloud.unseen > 0 && <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-amber-400" />}
+            </button>
           </div>
         </div>
       )}
@@ -747,6 +769,17 @@ export default function App() {
           <span className="text-sm font-medium">สุขภาพรถ</span>
         </button>
       )}
+
+      {reportOpen && <CarReportScreen cloud={carCloud} onClose={() => setReportOpen(false)} />}
+      {carCloud.stillHot !== null && (
+        <div
+          className="pointer-events-none absolute left-1/2 top-4 z-[70] flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-red-600 px-4 py-2 text-lg font-semibold text-white shadow-panel"
+          role="status"
+        >
+          <ThermometerSun className="h-5 w-5" /> เครื่องยังร้อน {Math.round(carCloud.stillHot)}°C
+        </div>
+      )}
+      {carCloud.alert && <CarAlert event={carCloud.alert} onClose={dismissAlert} />}
     </div>
   );
 }

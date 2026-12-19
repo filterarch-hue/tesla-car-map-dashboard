@@ -294,6 +294,16 @@ function bytesAfterMarker(line: string, marker: string): number[] | null {
   return out.length ? out : null;
 }
 
+/** PID 01 from every ECU that answered: lamp on if any says so, codes added up. */
+export function readMonitorStatus(resp: string): { mil: boolean; dtcCount: number } | null {
+  const all = (resp || '')
+    .split(/[\r\n]+/)
+    .map((l) => readStdBytes('01', l))
+    .filter((b): b is number[] => !!b);
+  if (!all.length) return null;
+  return { mil: all.some((b) => (b[0] & 0x80) !== 0), dtcCount: all.reduce((n, b) => n + (b[0] & 0x7f), 0) };
+}
+
 /** Decode a single PID response ("41 0C 1A F8" → bytes [0x1A,0xF8]). */
 export function readStdBytes(pid: string, resp: string): number[] | null {
   if (!resp || /NO DATA|ERROR|UNABLE|SEARCHING|STOPPED|\?/i.test(resp)) return null;
