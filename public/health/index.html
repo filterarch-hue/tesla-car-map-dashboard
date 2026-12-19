@@ -17,12 +17,11 @@ html,body{height:100%;overflow:hidden}
   background:rgba(22,24,28,.6);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);color:#d5d8dc;font-size:13px;font-weight:500;
   padding:7px 15px;border-radius:40px;pointer-events:none;transition:opacity .4s;letter-spacing:.2px}
 .spin b{font-weight:600;letter-spacing:1.5px;color:#aeb3b9;font-size:11px}
-.screen.focus .spin,.screen.spun .spin{opacity:0}
+.screen.focus .spin,.screen.spun .spin,.screen.hinted .spin{opacity:0}
 /* ---- top bar ---- */
 .top{position:absolute;top:0;left:0;right:0;height:86px;display:flex;align-items:center;justify-content:space-between;padding:0 clamp(18px,3vw,50px);z-index:30}
 .left{display:flex;align-items:center;gap:14px}
 .brand{font-size:16px;color:#f2f3f5;letter-spacing:.4px}.brand b{font-weight:600}
-.titlemid{position:absolute;left:50%;top:30px;transform:translateX(-50%);font-size:13px;font-weight:500;letter-spacing:.5px;color:#aeb3b9}
 .rightwrap{display:flex;align-items:center;gap:8px}
 .chip{display:inline-flex;align-items:center;gap:8px;background:rgba(67,209,127,.14);backdrop-filter:blur(14px);border:1px solid rgba(67,209,127,.35);color:#5fd98f;font-size:13px;padding:8px 15px;border-radius:40px;font-weight:500}
 .chip.st-warn{background:rgba(240,169,75,.14);border-color:rgba(240,169,75,.4);color:#f0b45f}
@@ -62,47 +61,59 @@ html,body{height:100%;overflow:hidden}
 .lead .tgp{fill:none;stroke:var(--cyan);stroke-width:2;transform-box:fill-box;transform-origin:center;animation:tgp 2s ease-out infinite}
 .lead .tg.warn,.lead .tgp.warn{stroke:var(--warn)}.lead .tg.bad,.lead .tgp.bad{stroke:var(--bad)}
 @keyframes tgp{from{transform:scale(1);opacity:.9}to{transform:scale(2.1);opacity:0}}
-/* ---- data panel: every reading of a system in one place, clear of the top bar and the dock ---- */
-.pnl{position:absolute;top:var(--top-safe);right:28px;width:340px;max-height:calc(100% - var(--top-safe) - var(--dock-safe));overflow:auto;z-index:28;
-  background:rgba(14,16,19,.82);backdrop-filter:blur(22px) saturate(1.15);-webkit-backdrop-filter:blur(22px) saturate(1.15);
-  border:1px solid rgba(255,255,255,.14);border-radius:22px;box-shadow:0 18px 48px rgba(0,0,0,.5);padding:18px 20px 16px;
-  opacity:0;transform:translateY(10px);transition:opacity .3s ease,transform .45s var(--ease);pointer-events:none}
-.pnl.l{right:auto;left:28px}
+/* ---- reading overlay: no card. One number, one drawn gauge, set straight on the scene; tap it for the rest ---- */
+.scrim{position:absolute;inset:0;z-index:22;pointer-events:none;opacity:0;transition:opacity .4s ease;
+  background:radial-gradient(ellipse 62% 78% at 100% 12%,rgba(8,9,11,.74),rgba(8,9,11,.4) 48%,transparent 76%)}
+.scrim.l{background:radial-gradient(ellipse 62% 78% at 0% 12%,rgba(8,9,11,.74),rgba(8,9,11,.4) 48%,transparent 76%)}
+.scrim.show{opacity:1}
+.pnl{--s:clamp(1px,.235vh,1.6px);position:absolute;top:var(--top-safe);right:clamp(20px,3vw,50px);width:calc(154*var(--s));z-index:28;cursor:pointer;
+  text-shadow:0 1px 3px rgba(0,0,0,.75),0 0 14px rgba(0,0,0,.45);
+  opacity:0;transform:translateY(8px);transition:opacity .3s ease,transform .45s var(--ease);pointer-events:none}
+.pnl.l{right:auto;left:clamp(20px,3vw,50px)}
 .pnl.show{opacity:1;transform:none;pointer-events:auto}
-.pnl::-webkit-scrollbar{display:none}
-.pnl .hd{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.pnl .ttl{font-size:16px;font-weight:600;color:#f4f5f7}
-.pnl .st{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:20px;background:rgba(110,231,160,.14);color:var(--ok)}
-.pnl .st::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
-.pnl .st.warn{background:rgba(246,184,96,.15);color:var(--warn)}.pnl .st.bad{background:rgba(255,138,138,.15);color:var(--bad)}.pnl .st.na{background:rgba(255,255,255,.08);color:#c2c6cc}
-.pnl .src{font-size:12.5px;color:#aeb3b9;margin-top:3px}
-.pnl .main{margin-top:14px}
-.pnl .main .k{font-size:14px;color:#c9cdd2;font-weight:500}
-.pnl .main .v{font-size:50px;font-weight:600;line-height:1.08;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:#fff}
-.pnl .main .v .u{font-size:20px;font-weight:500;color:#c2c6cc;margin-left:4px;letter-spacing:0}
-.pnl .meter{height:6px;border-radius:6px;background:rgba(255,255,255,.12);margin-top:8px;overflow:hidden}
-.pnl .meter i{display:block;height:100%;border-radius:6px;background:var(--ok);transform-origin:left;transition:transform .8s var(--ease)}
-.pnl .meter i.warn{background:var(--warn)}.pnl .meter i.bad{background:var(--bad)}.pnl .meter i.na{background:#80858c}
-.pnl .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.1)}
-.pnl .m .k{font-size:13px;color:#b9bdc3;font-weight:500}
-.pnl .m .v{font-size:21px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums;margin-top:2px;white-space:nowrap}
-.pnl .m .v .u{font-size:13px;font-weight:500;color:#b9bdc3;margin-left:3px}
-.pnl .note{font-size:12.5px;color:#b0b5bb;margin-top:14px;line-height:1.5}
-.v.ok{color:var(--ok)!important}.v.warn{color:var(--warn)!important}.v.bad{color:var(--bad)!important}.v.na{color:var(--na)!important}
-/* ---- bottom function bar: icons only, the active one opens into a labelled pill ---- */
+.pnl .ttl{display:flex;align-items:baseline;justify-content:space-between;font-size:calc(14*var(--s));font-weight:500;color:#e3e6ea;line-height:1.3;white-space:nowrap}
+.pnl .big{font-size:calc(54*var(--s));font-weight:500;line-height:1.02;letter-spacing:-.035em;font-variant-numeric:tabular-nums;color:#fff;white-space:nowrap}
+.pnl .u{font-size:.4em;font-weight:500;color:#d5d8dc;margin-left:.16em;letter-spacing:0}
+.pnl .gauge{display:block;width:100%;height:auto;margin-top:calc(5*var(--s));overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
+.pnl .sub{display:flex;align-items:center;gap:calc(4*var(--s));font-size:calc(14.5*var(--s));font-weight:500;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pnl .sub .u{font-size:.76em}
+.pnl .sub svg{width:calc(22*var(--s));height:calc(10*var(--s));flex:none}
+.pnl .alert{margin-top:calc(6*var(--s));font-size:calc(14*var(--s));font-weight:600;line-height:1.35}
+.pnl .more{display:none;margin-top:calc(9*var(--s));padding-top:calc(7*var(--s));border-top:1px solid rgba(255,255,255,.28);font-size:calc(13.5*var(--s))}
+.pnl.open .more{display:block}
+.pnl::before{content:'';position:absolute;inset:calc(-9*var(--s)) calc(-12*var(--s));border-radius:calc(14*var(--s));background:rgba(12,13,16,.78);opacity:0;transition:opacity .2s;z-index:-1}
+.pnl.open:has(.more)::before{opacity:1}
+.pnl .more div{display:flex;justify-content:space-between;gap:10px;line-height:1.75;color:#d5d8dc;white-space:nowrap}
+.pnl .more b{font-weight:600;color:#fff;font-variant-numeric:tabular-nums}
+.pnl .more .u{font-size:.85em}
+.flow path{fill:none;stroke:var(--ok);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;animation:flow 1.2s linear infinite}
+.flow path:nth-child(2){animation-delay:.2s}.flow path:nth-child(3){animation-delay:.4s}
+.flow.out path{stroke:var(--cyan)}
+@keyframes flow{0%,100%{opacity:.25}35%{opacity:1}}
+/* overview: the same numbers hang off the dots by a hairline while the car faces front */
+.lead text{fill:#fff;font-weight:600;font-variant-numeric:tabular-nums;text-anchor:middle;paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:3px}
+.lead .call{fill:none;stroke:rgba(255,255,255,.75);stroke-width:1.2}
+.lead text.warn{fill:var(--warn)}.lead text.bad{fill:var(--bad)}
+.ok{color:var(--ok)}.warn{color:var(--warn)!important}.bad{color:var(--bad)!important}
+/* ---- bottom function bar: icons only, the active one gets the white pill ---- */
 .dock{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:4px;max-width:96vw;overflow-x:auto;
   background:rgba(22,24,28,.6);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);border:1px solid rgba(255,255,255,.12);
   border-radius:50px;padding:7px;box-shadow:0 16px 50px rgba(0,0,0,.5)}
 .dock::-webkit-scrollbar{display:none}
 .fb{position:relative;overflow:hidden;display:inline-flex;align-items:center;border:none;background:transparent;color:#c2c6cc;font-size:14px;white-space:nowrap;
-  padding:11px 13px;border-radius:40px;cursor:pointer;font-weight:500;transition:background .25s,color .25s;font-family:inherit}
+  padding:11px 17px;border-radius:40px;cursor:pointer;font-weight:500;transition:background .25s,color .25s;font-family:inherit}
 .fb:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .fb.active{background:#fff;color:#16181b}
 .fb svg{width:24px;height:24px;flex:none}
-.fb .t{max-width:0;overflow:hidden;opacity:0;transition:max-width .35s var(--ease),opacity .25s ease,margin-left .35s var(--ease)}
-.fb.active .t{max-width:140px;opacity:1;margin-left:8px}
 .fb .rip{position:absolute;border-radius:50%;background:rgba(255,255,255,.18);transform:translate(-50%,-50%);pointer-events:none;animation:rip .6s ease-out}
 @keyframes rip{from{width:0;height:0;opacity:.6}to{width:220px;height:220px;opacity:0}}
+.dock{bottom:10px;gap:0;padding:0 4px;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;border:none;border-radius:0;box-shadow:none}
+.dock::before{content:'';position:absolute;inset:8px 0;border-radius:19px;background:rgba(18,20,24,.42);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.1);box-sizing:border-box}
+.fb,.fb.active{height:54px;width:58px;padding:0;justify-content:center;background:none;isolation:isolate}
+.fb::before{content:'';position:absolute;inset:12px 3px;border-radius:15px;z-index:-1;transition:background .25s}
+.fb.active::before{background:#fff}
+.fb svg{width:21px;height:21px}
+.fb .rip{display:none}
 /* ---- intro video (last frame = 360 frame 0) ---- */
 .intro{position:absolute;inset:0;z-index:60;background:#000;transition:opacity .5s ease}
 .intro.hide{opacity:0;pointer-events:none}
@@ -110,11 +121,8 @@ html,body{height:100%;overflow:hidden}
 .intro .skip{position:absolute;right:28px;bottom:28px;background:rgba(22,24,28,.6);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.18);color:#e9ebee;font-size:13px;padding:9px 18px;border-radius:30px;cursor:pointer;font-family:inherit}
 /* small head-unit screens: tighter panel, same layout */
 @media (max-width:1100px),(max-height:620px){
-  :root{--top-safe:80px;--dock-safe:100px}
-  .pnl{width:290px;padding:14px 16px 12px;border-radius:18px}.pnl.l{left:18px}.pnl:not(.l){right:18px}
-  .pnl .main{margin-top:10px}.pnl .main .v{font-size:40px}.pnl .main .v .u{font-size:17px}
-  .pnl .grid{gap:10px 14px;margin-top:12px;padding-top:10px}.pnl .m .v{font-size:18px}.pnl .note{margin-top:10px}}
-@media (prefers-reduced-motion:reduce){.shp.on,.lead .tgp,.hs .ring{animation:none}.shp.on{stroke-dashoffset:0}}
+  :root{--top-safe:80px;--dock-safe:100px}}
+@media (prefers-reduced-motion:reduce){.shp.on,.lead .tgp,.hs .ring,.flow path{animation:none}.shp.on{stroke-dashoffset:0}}
 </style></head>
 <body>
 <div class="screen" id="screen">
@@ -140,27 +148,27 @@ html,body{height:100%;overflow:hidden}
 
   <svg class="lead" id="lead"></svg>
 
-  <div class="spin" id="spin"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 4v5h-5"/></svg> ลากเพื่อหมุน · <b id="deg">FRONT ¾</b></div>
+  <div class="spin" id="spin"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 4v5h-5"/></svg> ลากเพื่อหมุน</div>
 
   <!-- top bar -->
   <div class="top">
     <div class="left" style="padding-left:150px"><span class="brand">Accord <b>Hybrid</b></span></div>
-    <div class="titlemid">สุขภาพรถ</div>
     <div class="rightwrap">
       <span class="chip st-wait" id="chip"><span class="ico"></span><span id="chiptxt">กำลังรอข้อมูล OBD…</span></span>
     </div>
   </div>
 
-  <!-- data panel (one per system, all readings grouped) -->
+  <!-- reading overlay (one per system) -->
+  <div class="scrim" id="scrim"></div>
   <div class="pnl" id="pnl" aria-live="polite"></div>
 
   <!-- function buttons: only systems the app has real readings for -->
   <div class="dock" id="dock">
-    <button class="fb active" data-m="hero" aria-label="ภาพรวม" title="ภาพรวม" onclick="setMode('hero',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H4a1 1 0 0 1-1-1v-3.5L5 7h14l2 5.5V16a1 1 0 0 1-1 1h-1"/><path d="M3 12.5h18"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M9.3 17h5.4"/></svg><span class="t">ภาพรวม</span></button>
-    <button class="fb" data-m="engine" aria-label="เครื่องยนต์" title="เครื่องยนต์" onclick="setMode('engine',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v6M3 13h3M6 9h3V7h5v2h2l2 3h2v-2h1v7h-1v-2h-2l-2 3H8l-2-3V9z"/></svg><span class="t">เครื่องยนต์</span></button>
-    <button class="fb" data-m="hybrid" aria-label="แบตไฮบริด" title="แบตไฮบริด" onclick="setMode('hybrid',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 11v2"/><path d="M11.5 9l-2 3h3l-2 3"/></svg><span class="t">แบตไฮบริด</span></button>
-    <button class="fb" data-m="batt12" aria-label="ระบบไฟ 12V" title="ระบบไฟ 12V" onclick="setMode('batt12',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="11" rx="2"/><path d="M7 5v3M17 5v3M6.5 13.5h3M8 12v3M14.5 13.5h3"/></svg><span class="t">ระบบไฟ 12V</span></button>
-    <button class="fb" data-m="fuel" aria-label="เชื้อเพลิง" title="เชื้อเพลิง" onclick="setMode('fuel',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M3 20h12M6 8h6M14 10h2a1 1 0 0 1 1 1v5a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg><span class="t">เชื้อเพลิง</span></button>
+    <button class="fb active" data-m="hero" aria-label="ภาพรวม" title="ภาพรวม" onclick="setMode('hero',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H4a1 1 0 0 1-1-1v-3.5L5 7h14l2 5.5V16a1 1 0 0 1-1 1h-1"/><path d="M3 12.5h18"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M9.3 17h5.4"/></svg></button>
+    <button class="fb" data-m="engine" aria-label="เครื่องยนต์" title="เครื่องยนต์" onclick="setMode('engine',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v6M3 13h3M6 9h3V7h5v2h2l2 3h2v-2h1v7h-1v-2h-2l-2 3H8l-2-3V9z"/></svg></button>
+    <button class="fb" data-m="hybrid" aria-label="แบตไฮบริด" title="แบตไฮบริด" onclick="setMode('hybrid',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 11v2"/><path d="M11.5 9l-2 3h3l-2 3"/></svg></button>
+    <button class="fb" data-m="batt12" aria-label="ระบบไฟ 12V" title="ระบบไฟ 12V" onclick="setMode('batt12',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="11" rx="2"/><path d="M7 5v3M17 5v3M6.5 13.5h3M8 12v3M14.5 13.5h3"/></svg></button>
+    <button class="fb" data-m="fuel" aria-label="เชื้อเพลิง" title="เชื้อเพลิง" onclick="setMode('fuel',event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M3 20h12M6 8h6M14 10h2a1 1 0 0 1 1 1v5a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg></button>
   </div>
 
   <!-- intro reveal video -->
@@ -176,7 +184,6 @@ const stage=$('stage'), frameBox=$('frame'), carimg=$('carimg'), screen=$('scree
 
 // ---- 360 turntable: 60 frames (v360/f00..f59, 1280x720) ----
 const NF=60, IW=1280, IH=720, XF=44, HERO_F=0;
-const LABELS={0:'FRONT ¾',8:'SIDE',15:'REAR ¾',23:'REAR',30:'REAR ¾',38:'SIDE',45:'FRONT ¾',53:'FRONT'};
 // Anchor points (% of image) measured on keyframes, linearly interpolated between them.
 const KF=[0,8,15,23,30,38,45,53];
 const ANCH={
@@ -196,10 +203,10 @@ function anchorAt(name,f){
 // Systems shown in the dock. xray: drawn on the X-ray clip at frame 44 (pt = leader target in image px).
 // f: best 360 frame. side: which top corner the panel uses (the emptier side of the car at that angle).
 const MODES={
-  engine:{t:'เครื่องยนต์', xray:1, shape:'engshape', pt:[935,350], anchor:'engine', side:'r'},
-  hybrid:{t:'แบตเตอรี่ไฮบริด', xray:1, shape:'hvpack', pt:[536,368], anchor:'hybrid', side:'l'},
-  batt12:{t:'ระบบไฟ 12V', f:0, anchor:'engine', side:'l'},
-  fuel:  {t:'เชื้อเพลิง', f:12, anchor:'fuel', side:'r'},
+  engine:{t:'น้ำหล่อเย็น', xray:1, shape:'engshape', pt:[935,350], anchor:'engine', side:'r'},
+  hybrid:{t:'แบตไฮบริด', xray:1, shape:'hvpack', pt:[536,368], anchor:'hybrid', side:'l'},
+  batt12:{t:'ไฟ 12V', f:0, anchor:'engine', side:'l'},
+  fuel:  {t:'น้ำมัน', f:12, anchor:'fuel', side:'r'},
 };
 
 // ---- live data (posted by the NaviDash app) ----
@@ -222,7 +229,6 @@ const L={
 };
 const RANK={na:0,ok:1,warn:2,bad:3};
 const worst=(...a)=>a.reduce((w,x)=>RANK[x]>RANK[w]?x:w,'na');
-const STXT={ok:'ปกติ',warn:'ควรสังเกต',bad:'ควรตรวจ',na:'รอข้อมูล'};
 
 function issues(){
   const out=[];
@@ -245,9 +251,9 @@ function renderChip(){
   } else {
     const is=issues(), stale=(Date.now()-D.at)>60000;
     if(is.length){ cls=is[0][0]==='bad'?'st-bad':'st-warn'; t=is[0][1]+(is.length>1?' +'+(is.length-1):''); }
-    else { cls=''; t=D.mil===false?'ปกติ · ไม่มีไฟเตือน':'ไม่พบค่าผิดปกติ'; }
+    else { cls=''; t='ปกติ'; }
     if(st!=='ready'){ if(!is.length)cls='st-wait'; t+=' · ค่าเมื่อ '+hhmm(D.at)+(linking?' · กำลังต่อใหม่…':' · ขาดการเชื่อมต่อ'); }
-    else t+=(stale?' · ค่าเมื่อ ':' · อ่าน ')+hhmm(D.at);
+    else if(stale) t+=' · ค่าเมื่อ '+hhmm(D.at);
   }
   chip.className='chip '+cls; txt.textContent=t;
 }
@@ -263,49 +269,47 @@ function renderHotspots(){
 // ---- data panel ----
 const U=u=>'<span class="u">'+u+'</span>';
 const vv=(x,d,u)=>has(x)?f(x,d)+U(u):'—';
-const age=k=>D&&D[k]?'อ่านเมื่อ '+hhmm(D[k]):'ยังไม่มีข้อมูล';
-// {lvl, src, main:{k,v,l,meter}, items:[{k,v,l}], note}
+// {lvl, v, l, gauge, sub, alerts:[[lvl,text]], more:[[k,v]]}. Alerts appear only when something is off; "more" opens on tap.
+const COL={ok:'#6ee7a0',warn:'#f6b860',bad:'#ff8a8a',na:'#a7abb1'};
+// level (charge, fuel): 10 blocks, the last one partly filled
+function gBlocks(p,l){ let o=''; for(let i=0;i<10;i++){ const k=Math.max(0,Math.min(1,p/10-i)), x=i*17;
+    o+='<rect x="'+x+'" y="2" width="14" height="9" rx="1.5" fill="#fff" fill-opacity=".24"/>'+(k>0?'<rect x="'+x+'" y="2" width="'+(14*k).toFixed(1)+'" height="9" rx="1.5" fill="'+COL[l]+'"/>':''); }
+  return '<svg class="gauge" viewBox="0 0 167 13">'+o+'</svg>'; }
+// range (temperature, voltage): ruler with coloured zones and a pointer. zones=[[from,to,level]]
+function gRuler(v,lo,hi,zones,l){ const X=n=>(Math.max(lo,Math.min(hi,n))-lo)/(hi-lo)*167; let o='';
+  for(let i=0;i<=20;i++) o+='<path d="M'+(i*8.35).toFixed(1)+' '+(i%5?10:7)+'V14" stroke="#fff" stroke-opacity="'+(i%5?.45:.8)+'" stroke-width="1"/>';
+  zones.forEach(z=>{ o+='<rect x="'+X(z[0]).toFixed(1)+'" y="15" width="'+(X(z[1])-X(z[0])).toFixed(1)+'" height="3" fill="'+COL[z[2]]+'" fill-opacity="'+(z[2]==='na'?.5:.95)+'"/>'; });
+  if(has(v)) o+='<path d="M'+X(v).toFixed(1)+' 13l-5.5-9h11z" fill="#fff"/>';
+  return '<svg class="gauge" viewBox="0 0 167 19">'+o+'</svg>'; }
+const flow=i=>Math.abs(i)<0.5?'':'<svg class="flow'+(i>0?'':' out')+'" viewBox="0 0 26 12" aria-label="'+(i>0?'กำลังชาร์จ':'กำลังจ่ายไฟ')+'">'
+  +[0,1,2].map(k=>{ const n=i>0?k:k, x=3+n*8; return '<path d="M'+x+' 2l4 4-4 4"/>'; }).join('')+'</svg>';
 function dataOf(m){
-  const it=(k,v,l)=>({k,v,l:l||''});
   switch(m){
-  case 'engine': { const c=g('coolantC'), dtc=g('dtcCount'), lc=L.coolant(c), lt=L.trim(g('ltftPct'));
-    const mil=!D||D.mil==null?['—','na']:D.mil?['ติด','bad']:['ดับ','ok'];
-    const ld=has(dtc)?(dtc>0?'warn':'ok'):'na';
-    return {lvl:worst(lc,mil[1],ld,lt), src:'i-MMD เบนซิน + มอเตอร์ · '+age('stdAt'),
-      main:{k:'อุณหภูมิน้ำหล่อเย็น',v:vv(c,0,'°C'),l:lc,meter:pct(c,40,130)},
-      items:[it('รอบเครื่อง',vv(g('rpm'),0,'rpm')),
-        it('Fuel trim สั้น / ยาว',has(g('stftPct'))||has(g('ltftPct'))?f(g('stftPct'),1)+' / '+f(g('ltftPct'),1)+U('%'):'—',lt==='ok'?'':lt),
-        it('ไฟ Check Engine',mil[0],mil[1]),
-        it('รหัสปัญหา (DTC)',has(dtc)?(dtc>0?dtc+' รหัส':'ไม่พบ'):'—',ld)]}; }
+  case 'engine': { const c=g('coolantC'), dtc=g('dtcCount'), lc=L.coolant(c), lt=L.trim(g('ltftPct')), lm=L.mil(), al=[];
+    const nd=has(dtc)&&dtc>0?dtc+' รหัส':'';
+    if(D&&D.mil===true) al.push(['bad','ไฟเครื่องติด'+(nd&&' · '+nd)]);
+    else if(nd) al.push(['warn','พบปัญหา '+nd]);
+    else if(lt==='warn'||lt==='bad') al.push([lt,'ส่วนผสมน้ำมันเพี้ยน']);
+    return {lvl:worst(lc,lm,lt), v:vv(c,0,'°C'), l:lc, gauge:gRuler(c,40,130,[[40,70,'na'],[70,100,'ok'],[100,105,'warn'],[105,130,'bad']],lc),
+      sub:has(g('rpm'))?vv(g('rpm'),0,'rpm'):'', alerts:al,
+      more:[['ไฟเตือน',!D||D.mil==null?'—':D.mil?'ติด':'ดับ'],['Fuel trim',has(g('stftPct'))||has(g('ltftPct'))?f(g('stftPct'),1)+' / '+f(g('ltftPct'),1)+U('%'):'—']]}; }
   case 'hybrid': { const s=g('soc'), mx=g('cellMaxSoc'), mn=g('cellMinSoc'), i=g('currentA'), ls=L.soc(s);
-    const spread=has(mx)&&has(mn)?(mx-mn):null;
-    return {lvl:ls, src:'Li-ion · ค่าจากกล่องแบต · '+age('hvAt'),
-      main:{k:'ประจุแบต (SOC)',v:vv(s,0,'%'),l:ls,meter:pct(s,0,100)},
-      items:[it('แรงดันแพ็ก',vv(g('packV'),1,'V')),
-        it('กระแส',has(i)?(i>0?'+':'')+(+i).toFixed(1)+U('A · '+(i>0.5?'ชาร์จ':'จ่าย')):'—'),
-        it('ความต่างเซลล์',has(spread)?'Δ '+spread.toFixed(1)+U('%'):'—'),
-        it('เซลล์สูง / ต่ำ',has(mx)?f(mx,1)+' / '+f(mn,1)+U('%'):'—')],
-      note:'ความต่างเซลล์ยิ่งน้อยยิ่งดี แปลว่าแบตสมดุล'}; }
+    return {lvl:ls, v:vv(s,0,'%'), l:ls, gauge:gBlocks(has(s)?s:0,ls), sub:has(i)?flow(i)+'<span>'+f(Math.abs(i),1)+U('A')+'</span>':'', alerts:[],
+      more:[['แรงดัน',vv(g('packV'),1,'V')],['เซลล์ต่างกัน',has(mx)&&has(mn)?(mx-mn).toFixed(1)+U('%'):'—']]}; }
   case 'batt12': { const v=g('ecuV'), l=L.v12(v);
-    return {lvl:l, src:'แรงดันที่กล่อง ECU · '+age('stdAt'),
-      main:{k:'แรงดันแบตเตอรี่ 12V',v:vv(v,2,'V'),l,meter:pct(v,10,15)},
-      items:[it('สถานะ',({ok:'ปกติ',warn:'ควรสังเกต',bad:'ต่ำ · ตรวจแบต',na:'—'})[l],l)],
-      note:'ต่ำกว่า 11.8V = แบตอ่อน ควรตรวจ · 11.8–12.2V = ควรสังเกต · รถติดอยู่ควรได้ราว 14V'}; }
-  case 'fuel': { const x=g('fuelPct'), l=L.fuel(x);
-    return {lvl:l, src:'ระดับน้ำมันในถัง · '+age('stdAt'),
-      main:{k:'น้ำมันเชื้อเพลิง',v:vv(x,0,'%'),l,meter:pct(x,0,100)},
-      items:[it('อัตราสิ้นเปลืองตอนนี้',vv(g('fuelRateLh'),1,'ลิตร/ชม.'))]}; }
+    return {lvl:l, v:vv(v,1,'V'), l, gauge:gRuler(v,10,16,[[10,11.8,'bad'],[11.8,12.2,'warn'],[12.2,15.2,'ok'],[15.2,16,'warn']],l), sub:'', alerts:l==='bad'?[['bad','แบตอ่อน ควรตรวจ']]:[], more:[]}; }
+  case 'fuel': { const x=g('fuelPct'), l=L.fuel(x), r=g('fuelRateLh');
+    return {lvl:l, v:vv(x,0,'%'), l, gauge:gBlocks(has(x)?x:0,l), sub:has(r)?vv(r,1,'ลิตร/ชม.'):'', alerts:[], more:[]}; }
   }
   return null;
 }
 function panelHtml(m,d){
-  return '<div class="hd"><span class="ttl">'+MODES[m].t+'</span><span class="st '+d.lvl+'">'+STXT[d.lvl]+'</span></div>'
-    +'<div class="src">'+d.src+'</div>'
-    +'<div class="main"><div class="k">'+d.main.k+'</div><div class="v '+(d.main.l==='ok'?'':d.main.l)+'">'+d.main.v+'</div>'
-    +'<div class="meter"><i class="'+d.main.l+'" style="transform:scaleX('+(d.main.meter/100)+')"></i></div></div>'
-    +(d.items.length?'<div class="grid">'+d.items.map(t=>'<div class="m"><div class="k">'+t.k+'</div><div class="v '+t.l+'">'+t.v+'</div></div>').join('')+'</div>':'')
-    +(d.note?'<div class="note">'+d.note+'</div>':'');
+  return '<div class="ttl"><span>'+MODES[m].t+'</span>'+(d.sub?'<span class="sub">'+d.sub+'</span>':'')+'</div><div class="big '+(d.l==='ok'||d.l==='na'?'':d.l)+'">'+d.v+'</div>'+d.gauge
+    +d.alerts.map(a=>'<div class="alert '+a[0]+'">'+a[1]+'</div>').join('')
+    +(d.more.length?'<div class="more">'+d.more.map(t=>'<div><span>'+t[0]+'</span><b>'+t[1]+'</b></div>').join('')+'</div>':'');
 }
+let open=false;
+pnl.addEventListener('click',()=>{ open=!open; refresh(); });
 
 // ---- mode state machine: every transition has a way back ----
 let cur='hero', busy=false, gen=0;
@@ -315,8 +319,9 @@ const panelReady=()=>!busy&&!!MODES[cur];
 
 function refresh(){
   const sp=MODES[cur], d=sp?dataOf(cur):null, show=panelReady()&&!!d;
-  if(show){ pnl.className='pnl show'+(sp.side==='l'?' l':''); pnl.innerHTML=panelHtml(cur,d); }
+  if(show){ pnl.className='pnl show'+(sp.side==='l'?' l':'')+(open?' open':''); pnl.innerHTML=panelHtml(cur,d); }
   else pnl.classList.remove('show');
+  $('scrim').className='scrim'+(show?' show':'')+(sp&&sp.side==='l'?' l':'');
   // outline on the X-ray part (only once the clip has landed on its last frame)
   ['hvpack','engshape'].forEach(id=>{ const on=show&&xrayEnded&&sp.shape===id; const el=$(id);
     el.classList.toggle('on',on); el.classList.remove('warn','bad'); if(on&&(d.lvl==='warn'||d.lvl==='bad'))el.classList.add(d.lvl); });
@@ -326,6 +331,7 @@ function refresh(){
 }
 function placeLead(lvl){
   const sp=MODES[cur];
+  if(!sp&&cur==='hero'&&!busy&&frame===HERO_F&&!dragging){ callouts(); return; }
   if(!lvl||!sp){ lead.classList.remove('on'); lead.innerHTML=''; return; }
   const fr=frameBox.getBoundingClientRect(), sr=screen.getBoundingClientRect();
   let tx,ty,ring=false;
@@ -335,8 +341,8 @@ function placeLead(lvl){
     tx=fr.left+p.x/100*fr.width; ty=fr.top+p.y/100*fr.height; ring=true; }
   tx-=sr.left; ty-=sr.top;
   const pr=pnl.getBoundingClientRect(), left=sp.side==='l';
-  const ex=(left?pr.right:pr.left)-sr.left, ey=Math.min(pr.bottom-sr.top-34, Math.max(pr.top-sr.top+40, ty));
-  const kx=ex+(left?28:-28);
+  const under=tx>pr.left-sr.left-20&&tx<pr.right-sr.left+20&&!pnl.querySelector('.alert,.open')&&!open, ex=under?Math.max(pr.left-sr.left,Math.min(pr.right-sr.left,tx)):(left?pr.right+8:pr.left-8)-sr.left, gr=pnl.querySelector('.gauge').getBoundingClientRect(), ey=under?gr.bottom-sr.top+5:gr.top+gr.height/2-sr.top;   // the line runs into the gauge
+  const kx=under?ex:ex+(left?28:-28);
   const cls=lvl==='warn'||lvl==='bad'?lvl:'';
   const r0=ring?16:4;
   // start the line on the ring's edge, not its centre
@@ -350,6 +356,15 @@ function placeLead(lvl){
   if(!was){ lead.classList.add('on'); requestAnimationFrame(()=>requestAnimationFrame(()=>{ path.style.transition='stroke-dashoffset .6s cubic-bezier(.16,1,.3,1) .1s'; path.style.strokeDashoffset=0; })); }
 }
 
+// overview: hairline + number above each dot
+function callouts(){
+  const fr=frameBox.getBoundingClientRect(), sr=screen.getBoundingClientRect(), H=sr.height, fs=Math.max(17,H*.045), top=Math.max(96,H*.235);
+  const c=g('coolantC'), s=g('soc'), fu=g('fuelPct'); let o='';
+  [['engine',has(c)?f(c)+'°':'',L.coolant(c),0],['hybrid',has(s)?f(s)+'%':'',L.soc(s),-.035],['fuel',has(fu)?f(fu)+'%':'',L.fuel(fu),.045]].forEach(([k,t,l,dx])=>{
+    const p=anchorAt(k,frame); if(!p||!t)return; const x=fr.left-sr.left+p.x/100*fr.width, y=fr.top-sr.top+p.y/100*fr.height, x2=x+dx*fr.width;
+    o+='<path class="call" d="M'+x+','+(y-15)+' L'+x2+','+(y-15-Math.abs(x2-x))+' V'+(top+8)+'"/><text class="'+l+'" x="'+x2+'" y="'+top+'" font-size="'+fs+'">'+t+'</text>'; });
+  lead.classList.remove('on'); lead.innerHTML=o;
+}
 function go(){
   if(busy)return; const g0=gen, m=cur, sp=MODES[m];
   const want=!!(sp&&sp.xray&&!xrayFail);
@@ -364,12 +379,13 @@ function setMode(m,ev){
   if(ev&&ev.currentTarget&&ev.currentTarget.classList.contains('fb')){ const b=ev.currentTarget; const r=document.createElement('span'); r.className='rip';
     const rc=b.getBoundingClientRect(); r.style.left=(ev.clientX-rc.left)+'px'; r.style.top=(ev.clientY-rc.top)+'px'; b.appendChild(r); setTimeout(()=>r.remove(),600); }
   if(!MODES[m]) m='hero';
+  if(m!==cur) open=false;
   cur=m;
   document.querySelectorAll('.fb').forEach(b=>b.classList.toggle('active', b.dataset.m===m));
   screen.classList.toggle('focus', m!=='hero');
   go();
 }
-function render(){ renderChip(); renderHotspots(); if(MODES[cur]) refresh(); }
+function render(){ renderChip(); renderHotspots(); refresh(); }
 window.addEventListener('message',e=>{
   if(e.source!==window.parent)return;
   const m=e.data; if(!m||m.type!=='navidash-health')return;
@@ -378,7 +394,7 @@ window.addEventListener('message',e=>{
 setInterval(renderChip,15000);
 
 // ---- 360 turntable ----
-let frame=0;
+let frame=0, dragging=false;
 const SRC=i=>'v360/f'+String(i).padStart(2,'0')+'.jpg';
 const PRE=[]; for(let i=0;i<NF;i++){ const im=new Image(); im.src=SRC(i); PRE.push(im); }   // no flicker while dragging
 function layoutFrame(){   // emulate object-fit:cover, but as a real box the hotspots can live in
@@ -389,10 +405,9 @@ function layoutFrame(){   // emulate object-fit:cover, but as a real box the hot
 function placeAnchors(){
   document.querySelectorAll('.hs[data-a]').forEach(el=>{ const p=anchorAt(el.dataset.a,frame);
     if(!p){ el.classList.add('off'); return; } el.classList.remove('off'); el.style.left=p.x+'%'; el.style.top=p.y+'%'; });
-  if(panelReady()) refresh();
+  if(panelReady()||cur==='hero') refresh();
 }
 function setFrame(i){ frame=((Math.round(i)%NF)+NF)%NF; carimg.src=SRC(frame);
-  let best='',bd=99; for(const k in LABELS){const d=Math.min(Math.abs(k-frame),NF-Math.abs(k-frame)); if(d<bd){bd=d;best=LABELS[k];}} $('deg').textContent=best;
   placeAnchors(); }
 let spinT=null;
 function spinTo(target,done){   // shortest way round, eased: fast in the middle, soft landing
@@ -426,20 +441,21 @@ function reverseXray(done){
 xv.addEventListener('ended',()=>{ if(!xrayOn)return; xrayEnded=true; refresh(); });
 
 // ---- drag to rotate: cancels any running transition ----
-let dragging=false,lx=0,acc=0,moved=0;
+let lx=0,acc=0,moved=0;
 function dn(e){ dragging=true; moved=0; lx=e.clientX; }
 function mv(e){ if(!dragging)return; const dx=e.clientX-lx; acc+=dx; moved+=Math.abs(dx); lx=e.clientX;
   const step=window.innerWidth/NF/1.1;
   if(moved>8&&(busy||xrayOn)){ gen++; busy=false; clearInterval(spinT); if(xrayOn) hideXray(); refresh(); }
   while(acc>step){setFrame(frame-1);acc-=step;} while(acc<-step){setFrame(frame+1);acc+=step;} }
-function up(){ if(dragging&&moved>8) screen.classList.add('spun'); dragging=false; acc=0; }
+function up(){ if(!dragging)return; if(moved>8) screen.classList.add('spun'); dragging=false; acc=0; if(cur==='hero') refresh(); }
 function hsClick(m){ if(moved>8)return; setMode(m); }   // a drag that ends on a hotspot is not a tap
 stage.addEventListener('pointerdown',dn); window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',up);
 window.addEventListener('resize',()=>{ layoutFrame(); placeAnchors(); }); layoutFrame(); setFrame(0);
 
 // ---- intro: once per app run (ignition), not on every return to this screen ----
 let introDone=false;
-function endIntro(){ if(introDone)return; introDone=true; const el=$('intro'); el.classList.add('hide');
+const hint=()=>setTimeout(()=>screen.classList.add('hinted'),4000);   // the rotate hint bows out by itself
+function endIntro(){ if(introDone)return; introDone=true; hint(); const el=$('intro'); el.classList.add('hide');
   const vid=$('introvid'); try{vid.pause();}catch(e){} setTimeout(()=>el.style.display='none',750); }
 (function(){ const q=new URLSearchParams(location.search);
   let seen=false; try{ seen=sessionStorage.getItem('navidash.introSeen')==='1'; sessionStorage.setItem('navidash.introSeen','1'); }catch(e){}

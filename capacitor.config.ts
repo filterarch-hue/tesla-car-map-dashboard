@@ -10,6 +10,8 @@ const config: CapacitorConfig = {
   },
   plugins: {
     Geolocation: {},
+    // DARK = light icons, for the black system bars set in styles.xml
+    SystemBars: { style: 'DARK' },
   },
 };
 
