@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Delete, Loader2, X } from 'lucide-react';
+import { ArrowLeft, Delete, History, Loader2, Settings2, X } from 'lucide-react';
 import type { CarCloudApi } from '../hooks/useCarCloud';
 import type { CloudDashboardDay } from '../lib/carCloud';
 
@@ -55,7 +55,7 @@ const BAR: Record<Level, string> = {
   bad: 'bg-red-500',
 };
 
-/** Clean, glanceable car health dashboard + filterable report feed. */
+/** Full-width glanceable car health dashboard with slide-over history drawer. */
 export default function CarReportScreen({ cloud, onClose }: { cloud: CarCloudApi; onClose: () => void }) {
   const { markSeen, unseen, paired, refresh } = cloud;
   useEffect(() => {
@@ -66,6 +66,7 @@ export default function CarReportScreen({ cloud, onClose }: { cloud: CarCloudApi
   }, [paired, refresh]);
 
   const [pairing, setPairing] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [tab, setTab] = useState<FilterTab>('all');
   const [picked, setPicked] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -104,7 +105,7 @@ export default function CarReportScreen({ cloud, onClose }: { cloud: CarCloudApi
   const alertItems = useMemo(() => items.filter((i) => i.kind === 'event' || i.level !== 'info'), [items]);
   const dailyItems = useMemo(() => items.filter((i) => i.kind === 'daily'), [items]);
   const visibleItems = tab === 'alert' ? alertItems : tab === 'daily' ? dailyItems : items;
-  const cur = items.find((i) => i.key === picked) ?? visibleItems[0] ?? items[0] ?? null;
+  const cur = items.find((i) => i.key === picked) ?? items[0] ?? null;
 
   // Merge live OBD reading (when fresher) with latest cloud snapshot for the 4 KPI cards.
   const kpi = useMemo(() => {
@@ -148,7 +149,6 @@ export default function CarReportScreen({ cloud, onClose }: { cloud: CarCloudApi
     };
   }, [cloud.dashboard, cloud.liveSample, cloud.lastOk]);
 
-  // Status badges for the 4 KPI cards
   const hvStatus: { text: string; tone: 'green' | 'amber' | 'red' | 'slate' } =
     kpi.cellSpread == null
       ? { text: 'รอข้อมูลเซลล์', tone: 'slate' }
@@ -162,7 +162,7 @@ export default function CarReportScreen({ cloud, onClose }: { cloud: CarCloudApi
     kpi.ecuV == null
       ? { text: 'รอข้อมูลไฟ 12V', tone: 'slate' }
       : kpi.ecuV < 11.8
-        ? { text: 'ไฟต่ำมาก ควรตรวจเช็ก', tone: 'red' }
+        ? { text: 'ไฟต่ำมาก ควรตรวจ', tone: 'red' }
         : kpi.ecuV >= 12.8
           ? { text: 'ระบบชาร์จปกติ', tone: 'green' }
           : kpi.ecuVWeekMax != null && kpi.ecuVWeekMax >= 13.8
@@ -186,17 +186,8 @@ export default function CarReportScreen({ cloud, onClose }: { cloud: CarCloudApi
         ? { text: 'พบความผิดปกติ', tone: 'red' }
         : { text: 'ไม่พบความผิดปกติ', tone: 'green' };
 
-  const nowShort = (() => {
-    const d = new Date();
-    return `${d.getDate()} ${TH_MONTHS[d.getMonth()]}`;
-  })();
-
   const pillDot = !cloud.paired ? DOT.warn : cloud.error ? DOT.warn : DOT.info;
-  const pillText = !cloud.paired
-    ? 'ยังไม่เชื่อมคลาวด์'
-    : cloud.error
-      ? cloud.error
-      : `คลาวด์ปกติ · ${nowShort}`;
+  const pillText = !cloud.paired ? 'ยังไม่เชื่อมคลาวด์' : cloud.error ? cloud.error : 'คลาวด์ปกติ';
 
   return (
     <div
@@ -206,43 +197,59 @@ export default function CarReportScreen({ cloud, onClose }: { cloud: CarCloudApi
           'radial-gradient(1100px 520px at 20% -10%, rgba(16, 185, 129, 0.08), transparent 60%), radial-gradient(850px 460px at 90% 100%, rgba(56, 189, 248, 0.06), transparent 60%), #090B10',
       }}
     >
-      {/* Top Bar */}
-      <header className="flex h-16 shrink-0 items-center justify-between border-b border-white/[0.07] bg-[#0C0F16]/85 px-5">
-        <div className="flex items-center gap-4 min-w-0">
+      {/* Compact Top Bar */}
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.07] bg-[#0C0F16]/90 px-3.5">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             onClick={() => (pairing ? setPairing(false) : onClose())}
-            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 text-sm font-medium text-zinc-200 active:bg-white/10"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3 text-xs font-medium text-zinc-200 active:bg-white/10"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-3.5 w-3.5" />
             <span>{pairing ? 'กลับ' : 'กลับแผนที่'}</span>
           </button>
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold tracking-tight text-white">รายงานสุขภาพรถ</h1>
-            <p className="truncate text-xs text-slate-400">
-              Honda Accord Hybrid
-              {kpi.totalDays > 0 ? ` · ข้อมูลสะสม ${kpi.totalDays} วัน` : ''}
-              {kpi.updatedAt ? ` · อัปเดตล่าสุด ${timeOnly(kpi.updatedAt)} น.` : ''}
-            </p>
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h1 className="truncate text-sm font-semibold tracking-tight text-white">รายงานสุขภาพรถ</h1>
+            <span className="truncate text-[11px] text-slate-400">
+              {kpi.totalDays > 0 ? `สะสม ${kpi.totalDays} วัน` : 'Honda Accord Hybrid'}
+              {kpi.updatedAt ? ` · ${timeOnly(kpi.updatedAt)} น.` : ''}
+            </span>
           </div>
         </div>
 
         {!pairing && (
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <div
-              className={`inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-medium ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium ${
                 cloud.paired && !cloud.error
                   ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
                   : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
               }`}
             >
-              <span className={`h-2 w-2 rounded-full ${pillDot}`} />
+              <span className={`h-1.5 w-1.5 rounded-full ${pillDot}`} />
               <span>{pillText}</span>
             </div>
+
             <button
-              onClick={() => setPairing(true)}
-              className="inline-flex h-9 items-center rounded-xl border border-white/10 px-3.5 text-xs font-medium text-slate-300 active:bg-white/10"
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.08] px-3 text-xs font-medium text-white active:bg-white/15"
             >
-              ตั้งค่าคลาวด์
+              <History className="h-3.5 w-3.5 text-emerald-300" />
+              <span>ประวัติ ({items.length})</span>
+              {alertItems.length > 0 && (
+                <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                  {alertItems.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPairing(true)}
+              aria-label="ตั้งค่าคลาวด์"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-slate-300 active:bg-white/10"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
@@ -251,243 +258,277 @@ export default function CarReportScreen({ cloud, onClose }: { cloud: CarCloudApi
       {pairing ? (
         <Pairing cloud={cloud} onDone={() => setPairing(false)} />
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_330px] lg:grid-cols-[minmax(0,1fr)_380px]">
-          {/* Left Glanceable Dashboard */}
-          <section className="relative flex min-h-0 flex-col gap-3.5 p-4 lg:p-5">
-            {/* 4 KPI Cards */}
-            <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
-              <KpiCard
-                label="แบตไฮบริด"
-                dot={hvStatus.tone === 'red' ? 'bad' : hvStatus.tone === 'amber' ? 'warn' : 'info'}
-                value={kpi.soc != null ? `${Math.round(kpi.soc)}` : '—'}
-                unit={kpi.soc != null ? '%' : ''}
-                sub={kpi.packV != null ? `แรงดันแพ็ก ${kpi.packV.toFixed(1)} V` : 'ยังไม่มีค่าแรงดันแพ็ก'}
-                badge={hvStatus.text}
-                badgeTone={hvStatus.tone}
-              />
-              <KpiCard
-                label="ไฟระบบ 12V"
-                dot={v12Status.tone === 'red' ? 'bad' : v12Status.tone === 'amber' ? 'warn' : 'info'}
-                value={kpi.ecuV != null ? kpi.ecuV.toFixed(2) : '—'}
-                unit={kpi.ecuV != null ? 'V' : ''}
-                sub={kpi.ecuVWeekMax != null ? `ชาร์จสูงสุดรอบสัปดาห์ ${kpi.ecuVWeekMax.toFixed(1)} V` : 'รอข้อมูลรอบสัปดาห์'}
-                badge={v12Status.text}
-                badgeTone={v12Status.tone}
-              />
-              <KpiCard
-                label="น้ำหล่อเย็น"
-                dot={coolStatus.tone === 'red' ? 'bad' : coolStatus.tone === 'amber' ? 'warn' : 'info'}
-                value={kpi.coolantC != null ? `${Math.round(kpi.coolantC)}` : '—'}
-                unit={kpi.coolantC != null ? '°C' : ''}
-                sub={
-                  kpi.cabinC != null || kpi.outsideC != null
-                    ? `ในรถ ${kpi.cabinC != null ? Math.round(kpi.cabinC) + '°C' : '—'} · นอก ${kpi.outsideC != null ? Math.round(kpi.outsideC) + '°C' : '—'}`
-                    : 'อุณหภูมิเครื่องยนต์'
-                }
-                badge={coolStatus.text}
-                badgeTone={coolStatus.tone}
-              />
-              <KpiCard
-                label="รหัสเสีย (DTC)"
-                dot={dtcBad ? 'bad' : 'info'}
-                value={kpi.dtcCount != null ? `${Math.round(kpi.dtcCount)}` : kpi.mil === 0 ? '0' : '—'}
-                unit={kpi.dtcCount != null || kpi.mil === 0 ? 'รายการ' : ''}
-                sub={
-                  kpi.mil === 1
-                    ? 'ไฟเครื่องยนต์ติดอยู่'
-                    : kpi.totalDays > 0
-                      ? `ไฟเครื่องยนต์ดับตลอด ${kpi.totalDays} วัน`
-                      : 'ไฟเครื่องยนต์ดับปกติ'
-                }
-                badge={dtcStatus.text}
-                badgeTone={dtcStatus.tone}
-              />
-            </div>
+        <main className="relative flex min-h-0 flex-1 flex-col gap-2.5 p-3">
+          {/* 4 KPI Cards in 1 clean horizontal row */}
+          <div className="grid shrink-0 grid-cols-4 gap-2.5">
+            <KpiCard
+              label="แบตไฮบริด"
+              dot={hvStatus.tone === 'red' ? 'bad' : hvStatus.tone === 'amber' ? 'warn' : 'info'}
+              value={kpi.soc != null ? `${Math.round(kpi.soc)}` : '—'}
+              unit={kpi.soc != null ? '%' : ''}
+              sub={kpi.packV != null ? `แรงดัน ${kpi.packV.toFixed(1)} V` : 'รอค่าแรงดัน'}
+              badge={hvStatus.text}
+              badgeTone={hvStatus.tone}
+            />
+            <KpiCard
+              label="ไฟระบบ 12V"
+              dot={v12Status.tone === 'red' ? 'bad' : v12Status.tone === 'amber' ? 'warn' : 'info'}
+              value={kpi.ecuV != null ? kpi.ecuV.toFixed(2) : '—'}
+              unit={kpi.ecuV != null ? 'V' : ''}
+              sub={kpi.ecuVWeekMax != null ? `สูงสุดสัปดาห์ ${kpi.ecuVWeekMax.toFixed(1)} V` : 'รอข้อมูลสัปดาห์'}
+              badge={v12Status.text}
+              badgeTone={v12Status.tone}
+            />
+            <KpiCard
+              label="น้ำหล่อเย็น"
+              dot={coolStatus.tone === 'red' ? 'bad' : coolStatus.tone === 'amber' ? 'warn' : 'info'}
+              value={kpi.coolantC != null ? `${Math.round(kpi.coolantC)}` : '—'}
+              unit={kpi.coolantC != null ? '°C' : ''}
+              sub={
+                kpi.cabinC != null || kpi.outsideC != null
+                  ? `ในรถ ${kpi.cabinC != null ? Math.round(kpi.cabinC) + '°' : '—'} · นอก ${kpi.outsideC != null ? Math.round(kpi.outsideC) + '°' : '—'}`
+                  : 'อุณหภูมิเครื่องยนต์'
+              }
+              badge={coolStatus.text}
+              badgeTone={coolStatus.tone}
+            />
+            <KpiCard
+              label="รหัสเสีย (DTC)"
+              dot={dtcBad ? 'bad' : 'info'}
+              value={kpi.dtcCount != null ? `${Math.round(kpi.dtcCount)}` : kpi.mil === 0 ? '0' : '—'}
+              unit={kpi.dtcCount != null || kpi.mil === 0 ? 'รายการ' : ''}
+              sub={
+                kpi.mil === 1
+                  ? 'ไฟเครื่องยนต์ติดอยู่'
+                  : kpi.totalDays > 0
+                    ? `ไฟเครื่องดับตลอด ${kpi.totalDays} วัน`
+                    : 'ไฟเครื่องดับปกติ'
+              }
+              badge={dtcStatus.text}
+              badgeTone={dtcStatus.tone}
+            />
+          </div>
 
-            {/* 7-Day Trend Chart */}
-            <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-white/[0.08] bg-[#121620] px-5 py-3.5">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-sm font-semibold text-slate-100">แนวโน้มความสมดุลเซลล์แบตไฮบริด (7 วันล่าสุด)</div>
-                  <div className="text-[11px] text-slate-400">
-                    ค่าต่างระหว่างเซลล์สูงสุด–ต่ำสุด (ยิ่งต่ำและนิ่ง ยิ่งแข็งแรง · เกณฑ์เฝ้าระวัง 2.0%)
-                  </div>
-                </div>
-                <div className="flex items-center gap-3.5 text-[11px] text-slate-400">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-[3px] w-3 rounded bg-emerald-500" /> ความต่างเซลล์ (%)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-[3px] w-3 rounded bg-sky-400" /> แรงดันเฉลี่ย (V)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-[3px] w-3 rounded bg-amber-500/75" /> เกณฑ์เฝ้าระวัง 2.0%
-                  </span>
-                </div>
+          {/* Full-Width 7-Day Trend Chart */}
+          <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-white/[0.08] bg-[#121620] px-4 py-2.5">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate text-xs font-semibold text-slate-100">แนวโน้มความสมดุลเซลล์แบตไฮบริด (7 วัน)</span>
+                <span className="hidden truncate text-[10px] text-slate-400 sm:inline">ยิ่งต่ำและนิ่ง ยิ่งแข็งแรง · เกณฑ์ 2.0%</span>
               </div>
-              <div className="flex min-h-0 flex-1 items-center justify-center">
-                <TrendChart trend={kpi.trend} />
+              <div className="flex shrink-0 items-center gap-3 text-[10px] text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-[2.5px] w-2.5 rounded bg-emerald-500" /> ต่างเซลล์ (%)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-[2.5px] w-2.5 rounded bg-sky-400" /> แรงดัน (V)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-[2.5px] w-2.5 rounded bg-amber-500/80" /> เกณฑ์ 2.0%
+                </span>
               </div>
             </div>
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              <TrendChart trend={kpi.trend} />
+            </div>
+          </div>
 
-            {/* AI Concise Summary Card */}
-            <div
-              onClick={() => cur && setExpanded(true)}
-              className={`shrink-0 cursor-pointer rounded-2xl border px-5 py-3.5 transition active:opacity-90 ${
-                cur?.level === 'bad'
-                  ? 'border-red-500/30 bg-gradient-to-br from-red-500/10 to-[#121620]'
-                  : cur?.level === 'warn'
-                    ? 'border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-[#121620]'
-                    : 'border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 to-[#121620]'
-              }`}
-            >
-              {cur ? (
-                <>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <div
-                      className={`inline-flex items-center gap-2 text-xs font-semibold ${
-                        cur.level === 'bad' ? 'text-red-300' : cur.level === 'warn' ? 'text-amber-300' : 'text-emerald-300'
-                      }`}
-                    >
-                      <span className={`h-2 w-2 rounded-full ${DOT[cur.level]}`} />
-                      <span>
-                        {cur.source} · {when(cur.t)}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setExpanded(true);
-                      }}
-                      className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 active:bg-white/10"
-                    >
-                      อ่านรายละเอียดเต็ม ▾
-                    </button>
+          {/* Full-Width AI Concise Summary Strip */}
+          <div
+            onClick={() => cur && setExpanded(true)}
+            className={`shrink-0 cursor-pointer rounded-xl border px-4 py-2.5 transition active:opacity-90 ${
+              cur?.level === 'bad'
+                ? 'border-red-500/30 bg-gradient-to-r from-red-500/12 to-[#121620]'
+                : cur?.level === 'warn'
+                  ? 'border-amber-500/30 bg-gradient-to-r from-amber-500/12 to-[#121620]'
+                  : 'border-emerald-500/25 bg-gradient-to-r from-emerald-500/10 to-[#121620]'
+            }`}
+          >
+            {cur ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-0.5 flex items-center gap-2 text-[11px] font-semibold">
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[cur.level]}`} />
+                    <span className={cur.level === 'bad' ? 'text-red-300' : cur.level === 'warn' ? 'text-amber-300' : 'text-emerald-300'}>
+                      {cur.source} · {when(cur.t)}
+                    </span>
                   </div>
-                  <p className="line-clamp-2 text-[15px] leading-relaxed text-slate-200">
+                  <p className="line-clamp-1 text-xs leading-snug text-slate-200">
                     <strong className="font-semibold text-white">{cur.title}</strong>
                     {' — '}
                     {cur.body.replace(/\s+/g, ' ')}
                   </p>
-                </>
-              ) : (
-                <div className="py-1 text-sm text-slate-400">
-                  {cloud.paired
-                    ? 'ยังไม่มีรายงานสรุปจากคลาวด์ สรุปแรกจะมาหลังจากใช้รถและซิงก์ข้อมูลแล้ว'
-                    : 'เชื่อมต่อคลาวด์เพื่อรับรายงานวิเคราะห์ AI และกราฟย้อนหลัง การเตือนในรถทำงานอยู่แล้ว'}
                 </div>
-              )}
-            </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setExpanded(true);
+                    }}
+                    className="rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-medium text-white active:bg-white/15"
+                  >
+                    อ่านเต็ม
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDrawerOpen(true);
+                    }}
+                    className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 active:bg-white/10"
+                  >
+                    เปลี่ยนฉบับ ▸
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-xs text-slate-400">
+                {cloud.paired
+                  ? 'ยังไม่มีรายงานสรุปจากคลาวด์ สรุปแรกจะมาหลังจากใช้รถและซิงก์ข้อมูลแล้ว'
+                  : 'เชื่อมต่อคลาวด์เพื่อรับรายงานวิเคราะห์ AI และกราฟย้อนหลัง การเตือนในรถทำงานอยู่แล้ว'}
+              </div>
+            )}
+          </div>
 
-            {/* Full Report Modal Overlay */}
-            {expanded && cur && (
-              <div className="absolute inset-3 z-20 flex flex-col rounded-2xl border border-white/15 bg-[#0E131D]/98 p-6 shadow-2xl backdrop-blur-md">
-                <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
-                  <div>
-                    <div className="flex items-center gap-2 text-sm text-slate-400">
-                      <span className={`h-2.5 w-2.5 rounded-full ${DOT[cur.level]}`} />
-                      <span>
-                        {cur.source} · {when(cur.t)}
-                      </span>
-                    </div>
-                    <h2 className="mt-1.5 text-2xl font-semibold text-white">{cur.title}</h2>
+          {/* Full Report Modal Overlay */}
+          {expanded && cur && (
+            <div className="absolute inset-2 z-20 flex flex-col rounded-2xl border border-white/15 bg-[#0E131D]/98 p-5 shadow-2xl backdrop-blur-md">
+              <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-2.5">
+                <div>
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <span className={`h-2 w-2 rounded-full ${DOT[cur.level]}`} />
+                    <span>
+                      {cur.source} · {when(cur.t)}
+                    </span>
                   </div>
+                  <h2 className="mt-1 text-xl font-semibold text-white">{cur.title}</h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpanded(false);
+                      setDrawerOpen(true);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-slate-200 active:bg-white/15"
+                  >
+                    <History className="h-3.5 w-3.5" />
+                    <span>รายการอื่น</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setExpanded(false)}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-sm font-medium text-white active:bg-white/15"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.08] px-3.5 text-xs font-medium text-white active:bg-white/15"
                   >
                     <X className="h-4 w-4" />
                     <span>ปิด</span>
                   </button>
                 </div>
-                <div className="mt-4 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-2">
-                  <p className="whitespace-pre-line text-lg leading-relaxed text-slate-200">{cur.body}</p>
-                </div>
               </div>
-            )}
-          </section>
-
-          {/* Right Clean Filterable Feed */}
-          <aside className="flex min-h-0 flex-col gap-3 border-l border-white/[0.07] bg-[#0C0F16]/55 p-4">
-            <div className="grid shrink-0 grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-[#121620] p-1">
-              {(
-                [
-                  ['all', `ทั้งหมด (${items.length})`],
-                  ['alert', `แจ้งเตือน (${alertItems.length})`],
-                  ['daily', `รายวัน (${dailyItems.length})`],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setTab(id)}
-                  className={`h-9 rounded-lg text-xs font-medium transition ${
-                    tab === id ? 'bg-white/[0.12] font-semibold text-white' : 'text-slate-400 active:bg-white/[0.06]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-2">
+                <p className="whitespace-pre-line text-base leading-relaxed text-slate-200">{cur.body}</p>
+              </div>
             </div>
+          )}
 
-            <nav className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain pr-0.5" aria-label="รายการรายงาน">
-              {visibleItems.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center rounded-2xl border border-white/[0.06] bg-[#121620] p-6 text-center text-sm text-slate-400">
-                  ไม่มีรายการในหมวดนี้
+          {/* Slide-Over History Drawer */}
+          {drawerOpen && (
+            <div className="absolute inset-0 z-30 flex justify-end">
+              <div className="flex-1 bg-black/55 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
+              <aside className="flex h-full w-[340px] max-w-[85vw] flex-col gap-2.5 border-l border-white/15 bg-[#0C1018] p-3.5 shadow-2xl">
+                <div className="flex shrink-0 items-center justify-between">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                    <History className="h-4 w-4 text-emerald-400" />
+                    <span>ประวัติรายงาน ({items.length})</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(false)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.06] text-white active:bg-white/15"
+                    aria-label="ปิดประวัติ"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-              ) : (
-                visibleItems.map((item) => {
-                  const active = cur?.key === item.key;
-                  return (
+
+                <div className="grid shrink-0 grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-[#121620] p-1">
+                  {(
+                    [
+                      ['all', `ทั้งหมด (${items.length})`],
+                      ['alert', `แจ้งเตือน (${alertItems.length})`],
+                      ['daily', `รายวัน (${dailyItems.length})`],
+                    ] as const
+                  ).map(([id, label]) => (
                     <button
-                      key={item.key}
+                      key={id}
                       type="button"
-                      onClick={() => {
-                        if (active) setExpanded(true);
-                        else {
-                          setPicked(item.key);
-                          setExpanded(false);
-                        }
-                      }}
-                      aria-current={active}
-                      className={`relative w-full shrink-0 overflow-hidden rounded-2xl border py-3 pl-4 pr-3.5 text-left transition active:bg-white/10 ${
-                        active ? 'border-white/20 bg-white/[0.09]' : 'border-white/[0.06] bg-[#121620]'
+                      onClick={() => setTab(id)}
+                      className={`h-8 rounded-lg text-[11px] font-medium transition ${
+                        tab === id ? 'bg-white/[0.14] font-semibold text-white' : 'text-slate-400 active:bg-white/[0.06]'
                       }`}
                     >
-                      <span className={`absolute bottom-2.5 left-0 top-2.5 w-[3px] rounded-r ${BAR[item.level]}`} />
-                      <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                        <span>{when(item.t)}</span>
-                        <span>{item.kindLabel}</span>
-                      </div>
-                      <div className="mb-1.5 line-clamp-1 text-sm font-semibold text-slate-100">{item.title}</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[11px] ${
-                            item.level === 'bad'
-                              ? 'bg-red-500/15 text-red-300'
-                              : item.level === 'warn'
-                                ? 'bg-amber-500/15 text-amber-300'
-                                : 'bg-white/[0.06] text-slate-300'
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <nav className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5" aria-label="รายการรายงาน">
+                  {visibleItems.length === 0 ? (
+                    <div className="flex flex-1 items-center justify-center rounded-xl border border-white/[0.06] bg-[#121620] p-6 text-center text-xs text-slate-400">
+                      ไม่มีรายการในหมวดนี้
+                    </div>
+                  ) : (
+                    visibleItems.map((item) => {
+                      const active = cur?.key === item.key;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => {
+                            setPicked(item.key);
+                            setDrawerOpen(false);
+                            setExpanded(true);
+                          }}
+                          aria-current={active}
+                          className={`relative w-full shrink-0 overflow-hidden rounded-xl border py-2.5 pl-3.5 pr-3 text-left transition active:bg-white/10 ${
+                            active ? 'border-white/25 bg-white/[0.10]' : 'border-white/[0.06] bg-[#121620]'
                           }`}
                         >
-                          {item.ai ? 'AI วิเคราะห์' : item.source}
-                        </span>
-                        {item.level === 'warn' && (
-                          <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200">เฝ้าระวัง</span>
-                        )}
-                        {item.level === 'bad' && (
-                          <span className="rounded-md bg-red-500/15 px-2 py-0.5 text-[11px] text-red-200">สำคัญ</span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </nav>
-          </aside>
-        </div>
+                          <span className={`absolute bottom-2 left-0 top-2 w-[3px] rounded-r ${BAR[item.level]}`} />
+                          <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                            <span>{when(item.t)}</span>
+                            <span>{item.kindLabel}</span>
+                          </div>
+                          <div className="mb-1 line-clamp-1 text-xs font-semibold text-slate-100">{item.title}</div>
+                          <div className="flex flex-wrap gap-1">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] ${
+                                item.level === 'bad'
+                                  ? 'bg-red-500/15 text-red-300'
+                                  : item.level === 'warn'
+                                    ? 'bg-amber-500/15 text-amber-300'
+                                    : 'bg-white/[0.06] text-slate-300'
+                              }`}
+                            >
+                              {item.ai ? 'AI วิเคราะห์' : item.source}
+                            </span>
+                            {item.level === 'warn' && (
+                              <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">เฝ้าระวัง</span>
+                            )}
+                            {item.level === 'bad' && (
+                              <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-200">สำคัญ</span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </nav>
+              </aside>
+            </div>
+          )}
+        </main>
       )}
     </div>
   );
@@ -522,17 +563,17 @@ function KpiCard({
             : 'bg-white/[0.06] text-slate-400';
 
   return (
-    <div className="flex min-h-[122px] flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#121620] p-3.5">
-      <div className="flex items-center justify-between text-xs font-medium text-slate-400">
-        <span>{label}</span>
-        <span className={`h-2 w-2 rounded-full ${DOT[dot]}`} />
+    <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#121620] px-3 py-2.5">
+      <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
+        <span className="truncate">{label}</span>
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[dot]}`} />
       </div>
-      <div className="mt-1.5 flex items-baseline gap-1.5">
-        <span className="text-3xl font-bold leading-none tracking-tight text-white tabular-nums">{value}</span>
-        {unit && <span className="text-sm font-medium text-slate-400">{unit}</span>}
+      <div className="mt-1 flex items-baseline gap-1">
+        <span className="text-2xl font-bold leading-none tracking-tight text-white tabular-nums">{value}</span>
+        {unit && <span className="text-xs font-medium text-slate-400">{unit}</span>}
       </div>
-      <div className="mt-1 truncate text-[11px] text-slate-500">{sub}</div>
-      <div className={`mt-2 w-fit max-w-full truncate rounded-lg px-2 py-0.5 text-[11px] font-medium ${badgeCls}`}>{badge}</div>
+      <div className="mt-1 truncate text-[10px] text-slate-400">{sub}</div>
+      <div className={`mt-1.5 w-fit max-w-full truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium ${badgeCls}`}>{badge}</div>
     </div>
   );
 }
@@ -540,15 +581,15 @@ function KpiCard({
 function TrendChart({ trend }: { trend: CloudDashboardDay[] }) {
   const pts = trend.filter((d) => d.cellSpread != null || d.packV != null);
   if (pts.length === 0) {
-    return <p className="text-sm text-slate-500">กำลังสะสมข้อมูลรายวันจากคลาวด์ กราฟ 7 วันจะแสดงอัตโนมัติหลังซิงก์</p>;
+    return <p className="text-xs text-slate-500">กำลังสะสมข้อมูลรายวันจากคลาวด์ กราฟ 7 วันจะแสดงอัตโนมัติหลังซิงก์</p>;
   }
 
-  const W = 800;
-  const H = 205;
-  const left = 50;
-  const right = 748;
-  const top = 24;
-  const bottom = 174;
+  const W = 820;
+  const H = 175;
+  const left = 46;
+  const right = 770;
+  const top = 18;
+  const bottom = 148;
 
   const spreads = pts.map((p) => p.cellSpread).filter((x): x is number => x != null);
   const sMin = spreads.length && Math.min(...spreads) < 0.5 ? 0 : 0.5;
@@ -561,7 +602,7 @@ function TrendChart({ trend }: { trend: CloudDashboardDay[] }) {
   const yVolt = (v: number) => bottom - ((v - vMin) / Math.max(4, vMax - vMin)) * (bottom - top);
 
   const xAt = (i: number) =>
-    pts.length === 1 ? (left + right) / 2 : left + 26 + (i * (right - left - 52)) / (pts.length - 1);
+    pts.length === 1 ? (left + right) / 2 : left + 28 + (i * (right - left - 56)) / (pts.length - 1);
 
   const spreadPts = pts
     .map((p, i) => (p.cellSpread != null ? { x: xAt(i), y: ySpread(p.cellSpread), v: p.cellSpread, last: i === pts.length - 1 } : null))
@@ -598,7 +639,7 @@ function TrendChart({ trend }: { trend: CloudDashboardDay[] }) {
               strokeWidth={isWarn ? 1.2 : 1}
               strokeDasharray={isWarn ? '5 5' : undefined}
             />
-            <text x="8" y={y + 4} fill={isWarn ? '#F59E0B' : '#64748B'} fontSize="11" fontWeight={isWarn ? 600 : 400}>
+            <text x="6" y={y + 4} fill={isWarn ? '#F59E0B' : '#64748B'} fontSize="11" fontWeight={isWarn ? 600 : 400}>
               {tk.toFixed(1)}%
             </text>
           </g>
@@ -609,7 +650,7 @@ function TrendChart({ trend }: { trend: CloudDashboardDay[] }) {
       {sMax > 2.05 && (
         <g>
           <line x1={left} y1={warnY} x2={right} y2={warnY} stroke="rgba(245,158,11,0.5)" strokeWidth="1.2" strokeDasharray="5 5" />
-          <text x="8" y={warnY + 4} fill="#F59E0B" fontSize="11" fontWeight="600">
+          <text x="6" y={warnY + 4} fill="#F59E0B" fontSize="11" fontWeight="600">
             2.0%
           </text>
         </g>
@@ -670,7 +711,7 @@ function TrendChart({ trend }: { trend: CloudDashboardDay[] }) {
           />
           <text
             x={p.x}
-            y={p.last ? p.y - 11 : p.y + 18}
+            y={p.last ? p.y - 10 : p.y + 16}
             textAnchor="middle"
             fill={p.last ? '#FFFFFF' : '#A7F3D0'}
             fontSize={p.last ? 12 : 11}
@@ -688,7 +729,7 @@ function TrendChart({ trend }: { trend: CloudDashboardDay[] }) {
           <text
             key={p.d}
             x={xAt(i)}
-            y={197}
+            y={168}
             textAnchor="middle"
             fill={isLast ? '#FFFFFF' : '#94A3B8'}
             fontSize="12"
