@@ -9,6 +9,7 @@ const K = {
   token: 'navidash.cloud.token',
   queue: 'navidash.cloud.queue',
   reports: 'navidash.cloud.reports',
+  dashboard: 'navidash.cloud.dashboard',
   seen: 'navidash.cloud.seen',
 };
 /** About two days of driving at one reading a minute; well inside localStorage. */
@@ -32,6 +33,32 @@ export interface CloudReport {
   body: string;
   ai: boolean;
   eventId: string | null;
+}
+export interface CloudDashboardDay {
+  d: string;
+  cellSpread: number | null;
+  packV: number | null;
+  ecuVMax: number | null;
+  socMin: number | null;
+  socMax: number | null;
+}
+export interface CloudDashboard {
+  totalDays: number;
+  lastUpload: number | null;
+  latest: {
+    t: number | null;
+    soc: number | null;
+    packV: number | null;
+    cellSpread: number | null;
+    ecuV: number | null;
+    ecuVWeekMax: number | null;
+    coolantC: number | null;
+    cabinC: number | null;
+    outsideC: number | null;
+    dtcCount: number | null;
+    mil: number | null;
+  };
+  trend: CloudDashboardDay[];
 }
 interface Queue {
   samples: CarSample[];
@@ -59,6 +86,7 @@ export class CarCloud {
   private token = load<string | null>(K.token, null);
   private busy = false;
   reports = load<CloudReport[]>(K.reports, []);
+  dashboard = load<CloudDashboard | null>(K.dashboard, null);
   private seen = load<number>(K.seen, 0);
   lastOk: number | null = null;
   error: string | null = null;
@@ -126,7 +154,11 @@ export class CarCloud {
           return;
         }
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        const data = (await r.json()) as { reports?: CloudReport[]; locationAcknowledged?: number[] };
+        const data = (await r.json()) as {
+          reports?: CloudReport[];
+          locationAcknowledged?: number[];
+          dashboard?: CloudDashboard;
+        };
         const sentS = new Set(samples.map((s) => s.t));
         const sentE = new Set(events.map((e) => e.id));
         const sentL = new Set(data.locationAcknowledged ?? []);
@@ -139,6 +171,10 @@ export class CarCloud {
           const ids = new Set(data.reports.map((x) => x.id));
           this.reports = [...data.reports, ...this.reports.filter((x) => !ids.has(x.id))].sort((a, b) => b.id - a.id).slice(0, 60);
           save(K.reports, this.reports);
+        }
+        if (data.dashboard) {
+          this.dashboard = data.dashboard;
+          save(K.dashboard, this.dashboard);
         }
         this.lastOk = Date.now();
         this.error = null;

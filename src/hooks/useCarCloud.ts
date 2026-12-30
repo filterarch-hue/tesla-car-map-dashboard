@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CarWatch, emptyWatch, type CarEvent, type CarSample, type WatchState } from '../lib/carWatch';
-import { CarCloud, load, save, type CloudReport } from '../lib/carCloud';
+import { CarCloud, load, save, type CloudDashboard, type CloudReport } from '../lib/carCloud';
 import type { HealthReading } from './useHealthMonitor';
 import type { GeoState } from './useGeolocation';
 
@@ -20,8 +20,11 @@ export interface CarCloudApi {
   stillHot: number | null;
   events: CarEvent[];
   reports: CloudReport[];
+  dashboard: CloudDashboard | null;
+  liveSample: CarSample | null;
   unseen: number;
   markSeen: () => void;
+  refresh: () => void;
   paired: boolean;
   waiting: number;
   lastOk: number | null;
@@ -118,6 +121,7 @@ export function useCarCloud(reading: HealthReading | null, gps: GeoState, simula
     setEventsSeen(t);
   }, [core]);
   const dismissAlert = useCallback(() => setAlerts((a) => a.slice(1)), []);
+  const refresh = useCallback(() => void sync(), [sync]);
 
   const c = core.cloud;
   return {
@@ -126,8 +130,11 @@ export function useCarCloud(reading: HealthReading | null, gps: GeoState, simula
     stillHot: alerts.length ? null : stillHot,
     events,
     reports: c.reports,
+    dashboard: c.dashboard,
+    liveSample: reading?.sample ?? null,
     unseen: c.unseen + events.filter((e) => e.t > eventsSeen).length,
     markSeen,
+    refresh,
     paired: c.paired,
     waiting: c.waiting,
     lastOk: c.lastOk,
